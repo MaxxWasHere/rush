@@ -1,14 +1,19 @@
 --[[
-    RUSH Client — Linoria-Style Tactical UI (CLIENT ONLY)
+    RUSH Client, Linoria-Style Tactical UI (CLIENT ONLY)
     Toggle: Insert (rebindable) | Zero shadows, zero remotes, 100% reversible
     Optional before load: getgenv().RUSH_SILENT_LOAD = true
 ]]
+
+if not game:IsLoaded() then game.Loaded:Wait() end
 
 local env = (type(getgenv) == "function" and getgenv()) or _G
 if type(env.__RUSH_CLEANUP) == "function" then
     pcall(env.__RUSH_CLEANUP)
     env.__RUSH_CLEANUP = nil
 end
+-- LOADER sets this to 1 once the script is fetched; consumed so a manual re-run in the same session is not treated as automatic
+local AUTO_RUN = env.__RUSH_AUTO == 1
+if AUTO_RUN then env.__RUSH_AUTO = 2 end
 
 local function svc(n)
     local s = game:GetService(n)
@@ -20,6 +25,17 @@ local Players, RS, RunService, UIS, Lighting, Http, Stats, Workspace =
     svc("Players"), svc("ReplicatedStorage"), svc("RunService"), svc("UserInputService"),
     svc("Lighting"), svc("HttpService"), svc("Stats"), svc("Workspace")
 local LP = Players.LocalPlayer
+
+local VERSION = "2.0"
+-- Must match autoexec/rush.luau in the repo.
+local LOADER = [[if not game:IsLoaded() then game.Loaded:Wait() end
+local g = (getgenv and getgenv()) or _G
+if g.__RUSH_AUTO or game.GameId ~= 9938400315 then return end
+g.__RUSH_AUTO = 0
+local src = game:HttpGet("https://raw.githubusercontent.com/MaxxWasHere/rush/main/dist/rush_simple.luau")
+g.__RUSH_AUTO = 1
+loadstring(src)()]]
+local queueTp = queue_on_teleport or queueonteleport or (type(syn) == "table" and syn.queue_on_teleport) or nil
 
 -- Potassium thread-identity capability guard
 local _getId = (type(getthreadidentity) == "function" and getthreadidentity) or (type(getidentity) == "function" and getidentity)
@@ -96,11 +112,11 @@ end
 -- Filesystem helper (with in-memory fallback)
 local FS = {
     ok = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function",
-    mem = {}, root = "rush_client", cfgDir = "rush_client/configs", thmDir = "rush_client/themes",
+    mem = {}, root = "rush_client", cfgDir = "rush_client/configs", thmDir = "rush_client/themes", wrapDir = "rush_client/wraps",
 }
 function FS.init()
     if FS.ok and type(makefolder) == "function" then
-        for _, d in ipairs({ FS.root, FS.cfgDir, FS.thmDir }) do
+        for _, d in ipairs({ FS.root, FS.cfgDir, FS.thmDir, FS.wrapDir }) do
             pcall(function() if type(isfolder) ~= "function" or not isfolder(d) then makefolder(d) end end)
         end
     end
@@ -164,7 +180,7 @@ local T = {
     scale = 1, blur = false, watermark = false,
     notifs = true, notifPos = "Top Left", silentLoad = false,
     kbMenu = true, kbMode = "Toggled", -- "Toggled" | "All"
-    menuBind = Enum.KeyCode.Insert,
+    menuBind = Enum.KeyCode.Insert, panicBind = nil, autoExec = true,
     hooks = {},
 }
 function T.on(fn) table.insert(T.hooks, fn); fn(T.cur) end
@@ -175,6 +191,7 @@ function T.savePrefs()
         silentLoad = T.silentLoad, menuBind = T.menuBind and T.menuBind.Name or "Insert",
         notifs = T.notifs, notifPos = T.notifPos, watermark = T.watermark,
         kbMenu = T.kbMenu, kbMode = T.kbMode, alphaPct = T.alphaPct, scale = T.scale, blur = T.blur,
+        autoExec = T.autoExec, panicBind = T.panicBind and T.panicBind.Name or "None",
     })
     if ok then FS.write(FS.root .. "/prefs.json", js) end
 end
@@ -193,6 +210,8 @@ do
             if type(p.scale) == "number" then T.scale = math.clamp(p.scale, 0.75, 1.35) end
             if type(p.blur) == "boolean" then T.blur = p.blur end
             local mb = S.parseKey(p.menuBind); if mb then T.menuBind = mb end
+            if type(p.autoExec) == "boolean" then T.autoExec = p.autoExec end
+            T.panicBind = S.parseKey(p.panicBind)
         end
     end
     local defT = FS.read(FS.root .. "/default_theme.txt")
@@ -213,6 +232,14 @@ do
     if env.RUSH_SILENT_LOAD == true then T.silentLoad = true end
 end
 
+if AUTO_RUN and not T.autoExec then return end
+local function armAutoExec()
+    if T.autoExec and type(queueTp) == "function" and not env.__RUSH_QUEUED then
+        env.__RUSH_QUEUED = pcall(queueTp, LOADER)
+    end
+end
+armAutoExec()
+
 local RARITY = {
     Common = Color3.fromRGB(166, 172, 186), Rare = Color3.fromRGB(84, 190, 255),
     Epic = Color3.fromRGB(200, 132, 255), Legendary = Color3.fromRGB(255, 186, 92),
@@ -228,17 +255,70 @@ local CUSTOM_WRAPS = {
     { id = "cw_diamond", name = "Ice Diamond",     c1 = Color3.fromRGB(168, 232, 255),c2 = Color3.fromRGB(48, 92, 138),   c3 = Color3.fromRGB(235, 248, 255), mat = Enum.Material.SmoothPlastic, ref = 0.4,  variant = "Rush Diamond" },
     { id = "cw_carbon",  name = "Obsidian Carbon", c1 = Color3.fromRGB(24, 26, 32),   c2 = Color3.fromRGB(14, 15, 19),    c3 = Color3.fromRGB(59, 125, 216),  mat = Enum.Material.Plastic,       ref = 0.12, variant = "Rush Carbon" },
     { id = "cw_force",   name = "Holo ForceField", c1 = Color3.fromRGB(56, 189, 248), c2 = Color3.fromRGB(139, 92, 246),  c3 = Color3.fromRGB(244, 114, 182), mat = Enum.Material.ForceField,    ref = 0.0,  anim = "shift" },
+    { id = "cw_wave",    name = "Rainbow Wave",    c1 = Color3.fromRGB(255, 80, 180), c2 = Color3.fromRGB(60, 220, 255),  c3 = Color3.fromRGB(255, 255, 255), mat = Enum.Material.SmoothPlastic, ref = 0.2,  anim = "wave" },
+    { id = "cw_foil",    name = "Holo Foil",       c1 = Color3.fromRGB(190, 200, 220),c2 = Color3.fromRGB(130, 140, 170), c3 = Color3.fromRGB(255, 255, 255), mat = Enum.Material.Foil,          ref = 0.4,  anim = "rgb", speed = 0.5 },
+    { id = "cw_blood",   name = "Blood Moon",      c1 = Color3.fromRGB(132, 14, 26),  c2 = Color3.fromRGB(22, 8, 10),     c3 = Color3.fromRGB(255, 70, 70),   mat = Enum.Material.SmoothPlastic, ref = 0.18, anim = "pulse" },
+    { id = "cw_toxic",   name = "Toxic",           c1 = Color3.fromRGB(28, 34, 22),   c2 = Color3.fromRGB(16, 18, 14),    c3 = Color3.fromRGB(140, 255, 60),  mat = Enum.Material.SmoothPlastic, ref = 0.1,  anim = "pulse" },
+    { id = "cw_void",    name = "Void",            c1 = Color3.fromRGB(14, 10, 24),   c2 = Color3.fromRGB(40, 20, 80),    c3 = Color3.fromRGB(150, 90, 255),  mat = Enum.Material.Glass,         ref = 0.3,  anim = "shift" },
+    { id = "cw_sunset",  name = "Sunset Fade",     c1 = Color3.fromRGB(255, 120, 60), c2 = Color3.fromRGB(120, 40, 110),  c3 = Color3.fromRGB(255, 210, 120), mat = Enum.Material.SmoothPlastic, ref = 0.2,  anim = "shift" },
+    { id = "cw_sakura",  name = "Sakura",          c1 = Color3.fromRGB(255, 183, 206),c2 = Color3.fromRGB(248, 236, 240), c3 = Color3.fromRGB(214, 92, 140),  mat = Enum.Material.SmoothPlastic, ref = 0.15 },
+    { id = "cw_frost",   name = "Frost",           c1 = Color3.fromRGB(210, 236, 250),c2 = Color3.fromRGB(120, 170, 210), c3 = Color3.fromRGB(255, 255, 255), mat = Enum.Material.Ice,           ref = 0.25 },
+    { id = "cw_pearl",   name = "Pearl White",     c1 = Color3.fromRGB(244, 244, 248),c2 = Color3.fromRGB(200, 204, 214), c3 = Color3.fromRGB(255, 255, 255), mat = Enum.Material.SmoothPlastic, ref = 0.35 },
+    { id = "cw_matte",   name = "Matte Black",     c1 = Color3.fromRGB(16, 16, 18),   c2 = Color3.fromRGB(28, 28, 32),    c3 = Color3.fromRGB(60, 60, 66),    mat = Enum.Material.Plastic,       ref = 0.0 },
 }
 local CW_BY_ID = {}; for _, cw in ipairs(CUSTOM_WRAPS) do CW_BY_ID[cw.id] = cw end
+
+local WRAP_MATS = { "SmoothPlastic", "Plastic", "Metal", "Neon", "Glass", "ForceField", "Foil", "DiamondPlate", "Ice", "Marble", "Granite", "CorrodedMetal", "Wood", "Fabric" }
+local WRAP_ANIMS = { rgb = "RGB", wave = "Wave", pulse = "Pulse", shift = "Shift" }
+local function wrapFromData(id, name, d)
+    local okM, mat = pcall(function() return Enum.Material[d.mat] end)
+    return {
+        id = id, name = name,
+        c1 = S.arrToC(d.c1, Color3.fromRGB(200, 200, 205)), c2 = S.arrToC(d.c2, Color3.fromRGB(48, 50, 58)), c3 = S.arrToC(d.c3, Color3.fromRGB(59, 125, 216)),
+        mat = (okM and mat) or Enum.Material.SmoothPlastic, ref = math.clamp(tonumber(d.ref) or 0.1, 0, 1),
+        anim = WRAP_ANIMS[d.anim] and d.anim or nil, speed = math.clamp(tonumber(d.speed) or 1, 0.25, 4),
+    }
+end
+local function wrapToData(cw)
+    return { c1 = S.cToArr(cw.c1), c2 = S.cToArr(cw.c2), c3 = S.cToArr(cw.c3), mat = cw.mat.Name, ref = cw.ref, anim = cw.anim or "none", speed = cw.speed or 1 }
+end
+-- One mutable wrap the Editor tab edits in place, so weapons wearing it update as you tweak.
+local EDITOR = wrapFromData("cw_editor", "Editor", {})
+CW_BY_ID.cw_editor = EDITOR
+for _, nm in ipairs(FS.listJson(FS.wrapDir)) do
+    local ok, d = pcall(Http.JSONDecode, Http, FS.read(FS.wrapDir .. "/" .. nm .. ".json"))
+    if ok and type(d) == "table" then
+        local cw = wrapFromData("user:" .. nm, nm, d); cw.user = true
+        table.insert(CUSTOM_WRAPS, cw); CW_BY_ID[cw.id] = cw
+    end
+end
 
 -- RUSH client-only adapter (ZERO remotes!)
 local NIL_MARK = newproxy(false)
 local R = {
     mods = {}, folders = {}, weapons = {}, skinsByW = {}, wraps = {}, charms = {},
     origAttrs = {}, custom = {}, snaps = setmetatable({}, { __mode = "k" }),
-    selW = 1, sub = "Skins", search = "",
+    selW = 1, sub = "Skins", search = "", favs = {}, onEquip = nil,
     pv = { model = nil, cw = nil, target = Vector3.zero, size = Vector3.one, yaw = 0.55, pitch = 0.16, zoom = 1, drag = false, lx = 0, ly = 0, dist = 3 },
 }
+do
+    local ok, d = pcall(Http.JSONDecode, Http, FS.read(FS.root .. "/favorites.json"))
+    if ok and type(d) == "table" then
+        for _, k in ipairs(d) do if type(k) == "string" then R.favs[k] = true end end
+    end
+end
+function R.toggleFav(k)
+    R.favs[k] = (not R.favs[k]) or nil
+    local arr = {}; for fk in pairs(R.favs) do table.insert(arr, fk) end
+    local ok, js = pcall(Http.JSONEncode, Http, arr)
+    if ok then FS.write(FS.root .. "/favorites.json", js) end
+end
+if AUTO_RUN then
+    -- shortcut: waits on the game's crosshair gui plus a fixed second so the game requires its own modules first; use a real ready signal if skins come up empty after an auto load
+    local pg = LP:WaitForChild("PlayerGui", 15)
+    if pg then pg:WaitForChild("CrosshairGui", 15) end
+    task.wait(1)
+end
 do
     local cfg, mod = RS:FindFirstChild("Configs"), RS:FindFirstChild("Modules")
     local cos, vm, wp = mod and mod:FindFirstChild("Cosmetics"), mod and mod:FindFirstChild("Viewmodel"), mod and mod:FindFirstChild("Weapons")
@@ -342,7 +422,7 @@ function R.setAttr(name, val)
 end
 function R.restoreAttr(name)
     local o = R.origAttrs[name]; if o == nil then return end
-    pcall(LP.SetAttribute, LP, name, o == NIL_MARK and nil or o); S.id(); R.origAttrs[name] = nil
+    pcall(LP.SetAttribute, LP, name, if o == NIL_MARK then nil else o); S.id(); R.origAttrs[name] = nil
 end
 
 local SKIP = { camerabone = true, campart = true, humanoidrootpart = true, rightupperarm = true, leftupperarm = true, sleever = true, sleevel = true, aimpart = true, muzzle = true, glass = true, ads = true, ["ads neon"] = true, scope = true, reticle = true, lens = true, aura = true }
@@ -369,14 +449,15 @@ end
 function R.paintCustom(m, cw, tNow)
     if not m or not cw then return end
     local c1, c2, c3 = cw.c1, cw.c2, cw.c3
-    if cw.anim == "rgb" then
-        local h = (tNow * 0.22) % 1
+    local t, wave, n = tNow * (cw.speed or 1), cw.anim == "wave", 0
+    if cw.anim == "rgb" or wave then
+        local h = (t * 0.22) % 1
         c1, c2, c3 = Color3.fromHSV(h, 0.78, 0.95), Color3.fromHSV((h + 0.33) % 1, 0.72, 0.55), Color3.fromHSV((h + 0.66) % 1, 0.5, 1)
     elseif cw.anim == "pulse" then
-        local a = 0.5 + 0.5 * math.sin(tNow * 3.2)
+        local a = 0.5 + 0.5 * math.sin(t * 3.2)
         c3, c2 = cw.c3:Lerp(Color3.new(1, 1, 1), a * 0.45), cw.c2:Lerp(cw.c3, a * 0.22)
     elseif cw.anim == "shift" then
-        local a = 0.5 + 0.5 * math.sin(tNow * 1.8)
+        local a = 0.5 + 0.5 * math.sin(t * 1.8)
         c1, c3 = cw.c1:Lerp(cw.c3, a * 0.65), cw.c3:Lerp(cw.c1, a * 0.65)
     end
     for _, p in ipairs(m:GetDescendants()) do
@@ -387,9 +468,11 @@ function R.paintCustom(m, cw, tNow)
                 R.snaps[p] = { c = p.Color, m = p.Material, mv = p.MaterialVariant, r = p.Reflectance, tid = p:IsA("MeshPart") and p.TextureID or nil, sas = sas }
             end
             local g = p:GetAttribute("WrapGroup") or 1
+            local col = (g == 2 and c2) or (g == 3 and c3) or c1
+            if wave then n += 1; col = Color3.fromHSV((t * 0.22 + n * 0.04) % 1, 0.8, 0.95) end
             pcall(function()
                 if p:IsA("MeshPart") then p.TextureID = "" end
-                p.Color = (g == 2 and c2) or (g == 3 and c3) or c1
+                p.Color = col
                 p.Material = (g == 3 and cw.anim == "pulse") and Enum.Material.Neon or cw.mat
                 p.Reflectance = cw.ref or 0
                 p.MaterialVariant = cw.variant or ""
@@ -424,7 +507,7 @@ function R.applyLiveCustom(delayToo)
     end
 end
 if R.mods.VC and type(R.mods.VC.onEquipApplied) == "function" then
-    local ok, unsub = S.safe(R.mods.VC.onEquipApplied, function() S.id(); task.defer(function() R.applyLiveCustom(true) end) end)
+    local ok, unsub = S.safe(R.mods.VC.onEquipApplied, function() S.id(); task.defer(function() R.applyLiveCustom(true); if R.onEquip then pcall(R.onEquip) end end) end)
     if ok and type(unsub) == "function" then table.insert(S.cleanups, function() S.safe(unsub) end) end
 end
 if R.folders.B and R.folders.B:FindFirstChild("ViewmodelRebuilt") then
@@ -445,9 +528,17 @@ local M = {
     lowGfx = false, gfxSnap = {}, fpsCap = 240,
     xhOn = false, xhHideGame = true, xhStyle = "Cross", xhSize = 8, xhThick = 2, xhGap = 4,
     xhColor = Color3.fromRGB(255, 255, 255), origGameXH = nil,
+    xhOutline = true, xhAlpha = 100, xhDot = false, xhDotSize = 3, xhRot = 0, xhSpin = 0, xhRgb = false,
+    zoomSpeed = 12, vmRoll = 0,
+    gradeOn = false, gradeSat = 0, gradeCon = 0, gradeBri = 0, gradeTint = Color3.new(1, 1, 1), grade = nil,
+    fogSnap = nil, fxSnap = {}, afk = nil,
 }
+local LIGHT_ORDER = { "Default", "Fullbright", "Midnight", "Sunset", "Cyber", "Clean", "Arctic", "Noir", "Vivid" }
 local LIGHTS = {
     Default  = nil,
+    Fullbright = { t = 14.0, b = 3.0, a = Color3.fromRGB(255, 255, 255), oa = Color3.fromRGB(255, 255, 255), e = 0.2, sat = 0.0, con = 0.0, tint = Color3.fromRGB(255, 255, 255), sh = false },
+    Noir     = { t = 13.0, b = 2.0, a = Color3.fromRGB(120, 120, 120), oa = Color3.fromRGB(150, 150, 150),e = 0.05, sat = -1.0, con = 0.28, tint = Color3.fromRGB(255, 255, 255) },
+    Vivid    = { t = 13.5, b = 2.3, a = Color3.fromRGB(140, 140, 150), oa = Color3.fromRGB(170, 172, 184),e = 0.1,  sat = 0.45, con = 0.16, tint = Color3.fromRGB(255, 250, 244) },
     Midnight = { t = 0.5,  b = 1.4, a = Color3.fromRGB(48, 56, 88),    oa = Color3.fromRGB(68, 78, 118),  e = 0.0,  sat = 0.08, con = 0.14, tint = Color3.fromRGB(210, 222, 255) },
     Sunset   = { t = 17.8, b = 2.2, a = Color3.fromRGB(130, 88, 78),   oa = Color3.fromRGB(190, 128, 96), e = 0.12, sat = 0.22, con = 0.12, tint = Color3.fromRGB(255, 226, 200) },
     Cyber    = { t = 22.0, b = 1.6, a = Color3.fromRGB(88, 52, 138),   oa = Color3.fromRGB(54, 108, 148), e = 0.1,  sat = 0.30, con = 0.20, tint = Color3.fromRGB(228, 212, 255) },
@@ -455,20 +546,59 @@ local LIGHTS = {
     Arctic   = { t = 9.5,  b = 2.2, a = Color3.fromRGB(130, 160, 188), oa = Color3.fromRGB(168, 198, 224),e = 0.1,  sat = -0.05,con = 0.10, tint = Color3.fromRGB(224, 244, 255) },
 }
 function M.applyLight()
-    if not M.lightOn then
-        for k, v in pairs(M.origLight) do pcall(function() Lighting[k] = v end) end
-        if M.cc then M.cc:Destroy(); M.cc = nil end
-        return
-    end
-    local p = LIGHTS[M.lightPreset]
+    local p = M.lightOn and LIGHTS[M.lightPreset] or nil
+    for k, v in pairs(M.origLight) do pcall(function() Lighting[k] = v end) end
     if p then
         Lighting.ClockTime, Lighting.Brightness, Lighting.Ambient, Lighting.OutdoorAmbient, Lighting.ExposureCompensation = p.t, p.b, p.a, p.oa, p.e
+        if p.sh == false then Lighting.GlobalShadows = false end
         if not M.cc or not M.cc.Parent then M.cc = S.mk("ColorCorrectionEffect", { Name = "__Rush_CC" }, Lighting) end
         M.cc.Saturation, M.cc.Contrast, M.cc.TintColor = p.sat, p.con, p.tint
     else
-        for k, v in pairs(M.origLight) do pcall(function() Lighting[k] = v end) end
         if M.cc then M.cc:Destroy(); M.cc = nil end
-        Lighting.ClockTime = M.clockTime
+        if M.lightOn then Lighting.ClockTime = M.clockTime end
+    end
+    if M.lowGfx then Lighting.GlobalShadows = false end
+end
+function M.applyGrade()
+    if not M.gradeOn then
+        if M.grade then M.grade:Destroy(); M.grade = nil end
+        return
+    end
+    if not M.grade or not M.grade.Parent then M.grade = S.mk("ColorCorrectionEffect", { Name = "__Rush_Grade" }, Lighting) end
+    M.grade.Saturation, M.grade.Contrast, M.grade.Brightness, M.grade.TintColor = M.gradeSat, M.gradeCon, M.gradeBri, M.gradeTint
+end
+function M.applyNoFog(on)
+    if on and not M.fogSnap then
+        local atm = Lighting:FindFirstChildOfClass("Atmosphere")
+        M.fogSnap = { fs = Lighting.FogStart, fe = Lighting.FogEnd, atm = atm, d = atm and atm.Density, h = atm and atm.Haze }
+        Lighting.FogStart, Lighting.FogEnd = 1e6, 1e6
+        if atm then atm.Density, atm.Haze = 0, 0 end
+    elseif not on and M.fogSnap then
+        local s = M.fogSnap; M.fogSnap = nil
+        Lighting.FogStart, Lighting.FogEnd = s.fs, s.fe
+        if s.atm and s.atm.Parent then s.atm.Density, s.atm.Haze = s.d, s.h end
+    end
+end
+-- Blur and ColorCorrection are left alone: the game toggles those itself, and restoring a stale Enabled would stick them on.
+function M.applyNoFx(on)
+    if on then
+        for _, root in ipairs({ Lighting, Workspace.CurrentCamera }) do
+            for _, e in ipairs(root:GetChildren()) do
+                if (e:IsA("BloomEffect") or e:IsA("SunRaysEffect") or e:IsA("DepthOfFieldEffect")) and e.Enabled then
+                    M.fxSnap[e] = true; e.Enabled = false
+                end
+            end
+        end
+    else
+        for e in pairs(M.fxSnap) do if e.Parent then e.Enabled = true end end
+        table.clear(M.fxSnap)
+    end
+end
+function M.antiAfk(on)
+    if M.afk then M.afk:Disconnect(); M.afk = nil end
+    if on then
+        local vu = svc("VirtualUser")
+        M.afk = LP.Idled:Connect(function() pcall(function() vu:CaptureController(); vu:ClickButton2(Vector2.new()) end) end)
     end
 end
 function M.applyLowGfx(on)
@@ -506,6 +636,10 @@ function KB.isActive(e)
     if e.mode == "Hold" then return e.get() and e.held end
     return e.get()
 end
+
+-- Controls registered here are saved and loaded with configs under "opts": id -> { get(), apply(v) }
+local OPT = {}
+local function opt(id, ctl) OPT[id] = ctl; return ctl end
 
 -- ScreenGui (ZERO drop shadows, crisp flat Miter borders, Font.Code)
 local gui = S.mk("ScreenGui", { Name = "RushClient_UI", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, S.guiParent())
@@ -592,32 +726,44 @@ T.on(function(c) kbWin.BackgroundColor3 = c.bg; kbStroke.Color = c.accent; kbTop
 
 -- Custom Crosshair overlay
 local xhRoot = S.mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(64, 64), BackgroundTransparency = 1, Visible = false, ZIndex = 5 }, gui)
+local XH_KEYS = { "top", "bot", "left", "right", "dot" }
 local function mkXH(parent)
     local p = {}
-    for _, k in ipairs({ "top", "bot", "left", "right", "dot" }) do
+    for _, k in ipairs(XH_KEYS) do
         local f = S.mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BorderSizePixel = 0 }, parent)
-        S.border(f, Color3.new(0, 0, 0)); p[k] = f
+        p[k .. "S"] = S.border(f, Color3.new(0, 0, 0)); p[k] = f
     end
     local r = S.mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Visible = false }, parent)
     S.mk("UICorner", { CornerRadius = UDim.new(1, 0) }, r)
     p.rs = S.mk("UIStroke", { Thickness = 1 }, r); p.ring = r
     return p
 end
-local xhLive, xhPrev = mkXH(xhRoot), nil
+local xhLive, xhPrev, xhPrevRoot = mkXH(xhRoot), nil, nil
+local function tintXH(p, c)
+    if not p then return end
+    for _, k in ipairs(XH_KEYS) do p[k].BackgroundColor3 = c end
+    p.rs.Color = c
+end
 local function paintXH(p)
     if not p then return end
-    local s, th, g, c, st = M.xhSize, M.xhThick, M.xhGap, M.xhColor, M.xhStyle
+    local s, th, g, st = M.xhSize, M.xhThick, M.xhGap, M.xhStyle
+    local tr = 1 - M.xhAlpha / 100
     local ln = (st == "Cross" or st == "T")
     p.top.Visible = (st == "Cross"); p.bot.Visible, p.left.Visible, p.right.Visible = ln, ln, ln
     p.top.Size, p.bot.Size, p.left.Size, p.right.Size = UDim2.fromOffset(th, s), UDim2.fromOffset(th, s), UDim2.fromOffset(s, th), UDim2.fromOffset(s, th)
     local o = g + s * 0.5
     p.top.Position, p.bot.Position, p.left.Position, p.right.Position = UDim2.new(0.5, 0, 0.5, -o), UDim2.new(0.5, 0, 0.5, o), UDim2.new(0.5, -o, 0.5, 0), UDim2.new(0.5, o, 0.5, 0)
-    p.dot.Visible = (st == "Dot" or st == "Ring"); p.dot.Size = UDim2.fromOffset(math.max(2, th + 1), math.max(2, th + 1))
-    p.ring.Visible = (st == "Ring"); p.ring.Size = UDim2.fromOffset((g + s) * 2, (g + s) * 2); p.rs.Thickness, p.rs.Color = th, c
-    for _, k in ipairs({ "top", "bot", "left", "right", "dot" }) do p[k].BackgroundColor3 = c end
+    p.dot.Visible = (st == "Dot" or st == "Ring" or M.xhDot); p.dot.Size = UDim2.fromOffset(M.xhDotSize, M.xhDotSize)
+    p.ring.Visible = (st == "Ring"); p.ring.Size = UDim2.fromOffset((g + s) * 2, (g + s) * 2); p.rs.Thickness, p.rs.Transparency = th, tr
+    for _, k in ipairs(XH_KEYS) do
+        p[k].BackgroundTransparency = tr
+        p[k .. "S"].Enabled, p[k .. "S"].Transparency = M.xhOutline, tr
+    end
+    tintXH(p, M.xhColor)
 end
 local function syncXH()
     xhRoot.Visible = M.xhOn; paintXH(xhLive); paintXH(xhPrev)
+    xhRoot.Rotation = M.xhRot; if xhPrevRoot then xhPrevRoot.Rotation = M.xhRot end
     local pg = LP:FindFirstChild("PlayerGui"); local cg = pg and pg:FindFirstChild("CrosshairGui"); local cf = cg and cg:FindFirstChild("Crosshair")
     if cf and cf:IsA("GuiObject") then
         if M.xhOn and M.xhHideGame then if M.origGameXH == nil then M.origGameXH = cf.Visible end; cf.Visible = false
@@ -679,7 +825,7 @@ local function selectTab(name)
         d.st.Color = T.cur.outline
     end
 end
-for _, tn in ipairs({ "skins", "visuals", "crosshair", "settings" }) do
+for _, tn in ipairs({ "skins", "visuals", "crosshair", "misc", "settings" }) do
     local b = S.mk("TextButton", { Size = UDim2.fromOffset(74, 24), Font = Enum.Font.Code, TextSize = 12, Text = tn, TextStrokeTransparency = 0.2, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 3 }, tabStrip)
     local st = S.border(b, T.cur.outline, 3)
     local cov = S.mk("Frame", { Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 2), BorderSizePixel = 0, Visible = false, ZIndex = 5 }, b)
@@ -795,9 +941,9 @@ function UI.toggle(parent, text, def, cb, bindSpec)
         S.track(kb.MouseButton1Click:Connect(function() S.listeningBind = entry; entry.paintBtn() end))
         S.track(kb.MouseButton2Click:Connect(function() UI.openModePopup(kb, entry) end))
     end
-    return { set = function(v) set(v, false) end, get = function() return val end, bind = entry }
+    return { set = function(v) set(v, false) end, get = function() return val end, bind = entry, apply = function(v) set(v, true) end }
 end
-function UI.keybindRow(parent, text, defKey, onChange)
+function UI.keybindRow(parent, text, defKey, onChange, allowNone)
     local cur = defKey
     local row = S.mk("Frame", { Size = UDim2.new(1, 0, 0, 16), BackgroundTransparency = 1 }, parent)
     local lbl = S.mk("TextLabel", { Size = UDim2.new(0.65, 0, 1, 0), BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextStrokeTransparency = 0.25, Text = text }, row)
@@ -808,7 +954,7 @@ function UI.keybindRow(parent, text, defKey, onChange)
         btn.Text = (S.listeningBind == tok) and "..." or S.keyLabel(cur)
         btn.TextColor3 = (S.listeningBind == tok) and T.cur.accent or T.cur.text
     end
-    tok.setKey = function(k) if k then cur = k; pcall(onChange, k) end; paint() end
+    tok.setKey = function(k) if k or allowNone then cur = k; pcall(onChange, k) end; paint() end
     T.on(paint)
     S.track(btn.MouseButton1Click:Connect(function() S.listeningBind = tok; paint() end))
     return function(k) cur = k; paint() end
@@ -834,7 +980,7 @@ function UI.slider(parent, text, min, max, step, def, suffix, cb)
     S.track(bar.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then drag = true; upd(i.Position.X) end end))
     S.track(UIS.InputChanged:Connect(function(i) if drag and i.UserInputType == Enum.UserInputType.MouseMovement then upd(i.Position.X) end end))
     S.track(UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end end))
-    return { set = function(v) set(v, false) end, get = function() return val end }
+    return { set = function(v) set(v, false) end, get = function() return val end, apply = function(v) if type(v) == "number" then set(v, true) end end }
 end
 function UI.input(parent, labelText, placeholder)
     local wrap = S.mk("Frame", { Size = UDim2.new(1, 0, 0, labelText and 35 or 20), BackgroundTransparency = 1 }, parent)
@@ -906,6 +1052,7 @@ function UI.dropdown(parent, labelText, opts, def, cb)
         set = function(v) cur = v; paint() end,
         get = function() return cur end,
         setOpts = function(o, keep) list = o or {}; if not keep and not table.find(list, cur) then cur = list[1] end; paint() end,
+        apply = function(v) if table.find(list, v) then cur = v; paint(); pcall(cb, v); S.id() end end,
     }
 end
 function UI.colorRow(parent, labelText, getCol, setCol)
@@ -963,6 +1110,13 @@ function UI.colorRow(parent, labelText, getCol, setCol)
         S.popup = pop
     end))
     return paint
+end
+function UI.optColor(id, parent, labelText, getCol, setCol)
+    local paint = UI.colorRow(parent, labelText, getCol, setCol)
+    OPT[id] = {
+        get = function() return S.cToArr(getCol()) end,
+        apply = function(a) local c = S.arrToC(a); if c then setCol(c); paint() end end,
+    }
 end
 
 -- ==================== TAB 1: SKINS & WRAPS (CLIENT ONLY) ====================
@@ -1024,6 +1178,43 @@ do
         if not cw then local _, g = R.activeGun(); if g then R.restoreModel(g) end end
         R.applyLiveCustom(true); notify("applied wrap to all weapons")
     end)
+    local function randomize(w)
+        local sl = R.skinsByW[w.key] or {}
+        if #sl > 1 then R.setAttr(R.attr("skin", w.key), sl[math.random(#sl)].key) end
+        local n = math.random(#R.wraps + #CUSTOM_WRAPS)
+        if n <= #R.wraps then
+            R.custom[w.key] = nil; R.setAttr(R.attr("wrap", w.key), R.wraps[n].key)
+        else
+            R.custom[w.key] = CUSTOM_WRAPS[n - #R.wraps]; R.setAttr(R.attr("wrap", w.key), "Default")
+        end
+        if #R.charms > 1 then R.setAttr(R.attr("charm", w.key), R.charms[math.random(#R.charms)].key) end
+    end
+    local function syncLive()
+        local aw, g = R.activeGun()
+        if g then R.restoreModel(g) end
+        if aw then R.hotSwap(aw) end
+        R.applyLiveCustom(true)
+    end
+    UI.btnPair(wBox, "Random Weapon", function()
+        randomize(curW()); syncLive(); skinUI.refresh(); notify("randomized " .. curW().name)
+    end, "Random All", function()
+        for _, it in ipairs(R.weapons) do randomize(it) end
+        syncLive(); skinUI.refresh(); notify("randomized all weapons")
+    end)
+    UI.btn(wBox, "Charm -> All", function()
+        local ch = LP:GetAttribute(R.attr("charm", curW().key))
+        for _, it in ipairs(R.weapons) do R.setAttr(R.attr("charm", it.key), ch) end
+        local aw = R.activeGun(); if aw then R.hotSwap(aw) end
+        notify("applied charm to all weapons")
+    end)
+    local followTog = opt("followEq", UI.toggle(wBox, "Follow Equipped", false, function() end))
+    R.onEquip = function()
+        local aw = R.activeGun()
+        if not followTog.get() or not aw or aw == curW().key then return end
+        for i, w in ipairs(R.weapons) do
+            if w.key == aw then R.selW = i; wDrop.set(w.name); skinUI.refresh(); break end
+        end
+    end
     UI.btnPair(wBox, "Reset Weapon", function()
         local w = curW(); R.custom[w.key] = nil
         local aw, g = R.activeGun(); if aw == w.key and g then R.restoreModel(g) end
@@ -1038,9 +1229,9 @@ do
     end, true)
 
     -- Right tabbed browser
-    local subTabs, selSub = UI.tabBox(Rt, { "Skins", "Wraps", "Custom", "Charms" })
+    local subTabs, selSub = UI.tabBox(Rt, { "Skins", "Wraps", "Custom", "Charms", "Editor" })
     local listFrame = S.mk("Frame", { Size = UDim2.new(1, 0, 0, 444), BackgroundTransparency = 1 }, subTabs.Skins)
-    local sInput = UI.input(listFrame, nil, "search...")
+    local sInput = UI.input(listFrame, nil, "name or rarity | rmb = favorite")
     local scroll = S.mk("ScrollingFrame", { Position = UDim2.fromOffset(0, 26), Size = UDim2.new(1, 0, 1, -26), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, listFrame)
     S.mk("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, scroll)
     T.on(function(c) scroll.ScrollBarImageColor3 = c.accent end)
@@ -1052,6 +1243,69 @@ do
         end))
     end
     local _ = selSub
+
+    -- Editor sub-tab: tweaks EDITOR live, saves copies to rush_client/wraps
+    do
+        local E = subTabs.Editor
+        local function edChanged()
+            local now = os.clock()
+            if R.pv.cw == EDITOR and R.pv.model then R.paintCustom(R.pv.model, EDITOR, now) end
+            local wk, g = R.activeGun()
+            if wk and g and R.custom[wk] == EDITOR then R.paintCustom(g, EDITOR, now) end
+        end
+        UI.optColor("edC1", E, "Wrap Primary", function() return EDITOR.c1 end, function(c) EDITOR.c1 = c; edChanged() end)
+        UI.optColor("edC2", E, "Wrap Secondary", function() return EDITOR.c2 end, function(c) EDITOR.c2 = c; edChanged() end)
+        UI.optColor("edC3", E, "Wrap Accent", function() return EDITOR.c3 end, function(c) EDITOR.c3 = c; edChanged() end)
+        local matDD = opt("edMat", UI.dropdown(E, "Material", WRAP_MATS, EDITOR.mat.Name, function(v) EDITOR.mat = Enum.Material[v]; edChanged() end))
+        local refS = opt("edRef", UI.slider(E, "Reflectance", 0, 1, 0.05, EDITOR.ref, "", function(v) EDITOR.ref = v; edChanged() end))
+        local animDD = opt("edAnim", UI.dropdown(E, "Animation", { "None", "RGB", "Wave", "Pulse", "Shift" }, "None", function(v) EDITOR.anim = (v ~= "None") and v:lower() or nil; edChanged() end))
+        local spdS = opt("edSpeed", UI.slider(E, "Anim Speed", 0.25, 4, 0.25, EDITOR.speed, "x", function(v) EDITOR.speed = v end))
+        UI.btn(E, "Apply to weapon", function()
+            local w = curW()
+            R.custom[w.key] = EDITOR; R.setAttr(R.attr("wrap", w.key), "Default")
+            R.applyLiveCustom(true); skinUI.refresh(); notify(w.name .. " wrap: editor")
+        end)
+
+        local function userNames()
+            local o = {}
+            for _, cw in ipairs(CUSTOM_WRAPS) do if cw.user then table.insert(o, cw.name) end end
+            return o
+        end
+        local nameIn = UI.input(E, "Save as", "wrap name")
+        local savedDD
+        UI.btn(E, "Save wrap", function()
+            local nm = FS.cleanName(nameIn.Text); if nm == "" then notify("enter a wrap name"); return end
+            local d = wrapToData(EDITOR)
+            local ok, js = pcall(Http.JSONEncode, Http, d); if not ok then return end
+            FS.write(FS.wrapDir .. "/" .. nm .. ".json", js)
+            local id = "user:" .. nm
+            local fresh = wrapFromData(id, nm, d); fresh.user = true
+            local old = CW_BY_ID[id]
+            if old then
+                for k, v in pairs(fresh) do old[k] = v end
+                old.anim = fresh.anim
+            else
+                table.insert(CUSTOM_WRAPS, fresh); CW_BY_ID[id] = fresh
+            end
+            nameIn.Text = ""; savedDD.setOpts(userNames(), true); savedDD.set(nm)
+            R.applyLiveCustom(false); skinUI.refresh(); notify("saved wrap: " .. nm)
+        end)
+        savedDD = UI.dropdown(E, "Saved wraps", userNames(), nil, function() end)
+        UI.btnPair(E, "Load to editor", function()
+            local cw = CW_BY_ID["user:" .. tostring(savedDD.get())]; if not cw then return end
+            local d = wrapToData(cw)
+            OPT.edC1.apply(d.c1); OPT.edC2.apply(d.c2); OPT.edC3.apply(d.c3)
+            matDD.apply(d.mat); refS.apply(d.ref); spdS.apply(d.speed); animDD.apply(WRAP_ANIMS[d.anim] or "None")
+            notify("editor loaded: " .. cw.name)
+        end, "Delete", function()
+            local nm = savedDD.get(); local id = "user:" .. tostring(nm); local cw = CW_BY_ID[id]; if not cw then return end
+            FS.del(FS.wrapDir .. "/" .. nm .. ".json"); CW_BY_ID[id] = nil
+            local i = table.find(CUSTOM_WRAPS, cw); if i then table.remove(CUSTOM_WRAPS, i) end
+            for wk, v in pairs(R.custom) do if v == cw then R.custom[wk] = nil end end
+            local _, g = R.activeGun(); if g then R.restoreModel(g) end
+            R.applyLiveCustom(true); savedDD.setOpts(userNames()); skinUI.refresh(); notify("deleted wrap: " .. nm)
+        end, true)
+    end
 
     local PV_SKIP = {
         camerabone = true, campart = true, humanoidrootpart = true, aimpart = true, muzzle = true,
@@ -1148,8 +1402,14 @@ do
         for _, ch in ipairs(scroll:GetChildren()) do if ch:IsA("GuiObject") then ch:Destroy() end end
         local w, q = curW(), R.search
         local cSk, cWr, cCh, cCW = LP:GetAttribute(R.attr("skin", w.key)), LP:GetAttribute(R.attr("wrap", w.key)) or "Default", LP:GetAttribute(R.attr("charm", w.key)), R.custom[w.key]
-        local function row(ord, name, tag, rc, c1, c2, act, click)
-            local b = S.mk("TextButton", { LayoutOrder = ord, Size = UDim2.new(1, -2, 0, 22), BackgroundColor3 = act and T.cur.main or T.cur.bg, Text = "", AutoButtonColor = false, BorderSizePixel = 0 }, scroll)
+        local function hit(it)
+            return q == "" or it.name:lower():find(q, 1, true) or (type(it.rarity) == "string" and it.rarity:lower():find(q, 1, true))
+        end
+        -- fk is the favorites key; rows without one (Default, None) cannot be starred and stay on top
+        local function row(ord, name, tag, rc, c1, c2, act, click, fk)
+            local fav = fk ~= nil and R.favs[fk] == true
+            if fav then name = "* " .. name end
+            local b = S.mk("TextButton", { LayoutOrder = (fav or not fk) and ord or ord + 1000, Size = UDim2.new(1, -2, 0, 22), BackgroundColor3 = act and T.cur.main or T.cur.bg, Text = "", AutoButtonColor = false, BorderSizePixel = 0 }, scroll)
             S.border(b, act and T.cur.accent or T.cur.outline)
             local sw = S.mk("Frame", { Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(14, 14), BackgroundColor3 = c1 or rc, BorderSizePixel = 0 }, b)
             S.border(sw, Color3.new(0, 0, 0))
@@ -1157,43 +1417,44 @@ do
             S.mk("TextLabel", { Position = UDim2.fromOffset(24, 0), Size = UDim2.new(1, -92, 1, 0), BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 11.5, TextColor3 = act and T.cur.accent or T.cur.text, TextStrokeTransparency = 0.25, Text = name, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd }, b)
             S.mk("TextLabel", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 0), Size = UDim2.fromOffset(64, 22), BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 10, TextColor3 = rc, TextStrokeTransparency = 0.25, Text = tag, TextXAlignment = Enum.TextXAlignment.Right }, b)
             b.MouseButton1Click:Connect(function() click(); S.id() end)
+            if fk then b.MouseButton2Click:Connect(function() R.toggleFav(fk); renderList() end) end
         end
         local i = 0
         if R.sub == "Skins" then
             for _, it in ipairs(R.skinsByW[w.key] or {}) do
-                if q == "" or it.name:lower():find(q, 1, true) then
+                if hit(it) then
                     i += 1; local rc = RARITY[it.rarity] or RARITY.Rare
                     row(i, it.name, it.rarity, rc, rc, nil, cSk == it.key or (it.key == nil and cSk == ""), function()
                         R.setAttr(R.attr("skin", w.key), it.key); R.hotSwap(w.key); R.applyLiveCustom(true); skinUI.refresh(); notify(w.name .. " skin: " .. it.name)
-                    end)
+                    end, it.key and ("s:" .. w.key .. ":" .. it.key))
                 end
             end
         elseif R.sub == "Wraps" then
             for _, it in ipairs(R.wraps) do
-                if q == "" or it.name:lower():find(q, 1, true) then
+                if hit(it) then
                     i += 1; local rc = RARITY[it.rarity] or RARITY.Rare
                     row(i, it.name, it.rarity, rc, it.c1, it.c2, (cCW == nil and cWr == it.key), function()
                         R.custom[w.key] = nil; local aw, g = R.activeGun(); if aw == w.key and g then R.restoreModel(g) end
                         R.setAttr(R.attr("wrap", w.key), it.key); skinUI.refresh(); notify(w.name .. " wrap: " .. it.name)
-                    end)
+                    end, it.key ~= "Default" and ("w:" .. it.key) or nil)
                 end
             end
         elseif R.sub == "Custom" then
             for _, cw in ipairs(CUSTOM_WRAPS) do
                 if q == "" or cw.name:lower():find(q, 1, true) then
                     i += 1
-                    row(i, cw.name, cw.anim and "Anim" or "Finish", RARITY.Custom, cw.c1, cw.c3, (cCW and cCW.id == cw.id), function()
+                    row(i, cw.name, cw.user and "Saved" or (cw.anim and "Anim" or "Finish"), RARITY.Custom, cw.c1, cw.c3, (cCW and cCW.id == cw.id), function()
                         R.custom[w.key] = cw; R.setAttr(R.attr("wrap", w.key), "Default"); R.applyLiveCustom(true); skinUI.refresh(); notify(w.name .. " wrap: " .. cw.name)
-                    end)
+                    end, "c:" .. cw.id)
                 end
             end
         else
             for _, it in ipairs(R.charms) do
-                if q == "" or it.name:lower():find(q, 1, true) then
+                if hit(it) then
                     i += 1; local rc = RARITY[it.rarity] or RARITY.Rare
                     row(i, it.name, it.rarity, rc, rc, nil, cCh == it.key or (it.key == nil and cCh == ""), function()
                         R.setAttr(R.attr("charm", w.key), it.key); R.hotSwap(w.key); skinUI.refresh(); notify(w.name .. " charm: " .. it.name)
-                    end)
+                    end, it.key and ("h:" .. it.key))
                 end
             end
         end
@@ -1216,11 +1477,20 @@ do
     local L, Rt = UI.cols(pages.visuals)
     local aBox = UI.box(L, "Atmosphere")
     modUI.lightOn = UI.toggle(aBox, "Custom Lighting", false, function(v) M.lightOn = v; M.applyLight() end, { id = "lighting", name = "lighting", mode = "Toggle" })
-    modUI.lightPreset = UI.dropdown(aBox, "Lighting preset", { "Default", "Midnight", "Sunset", "Cyber", "Clean", "Arctic" }, "Default", function(v) M.lightPreset = v; if M.lightOn then M.applyLight() end end)
+    modUI.lightPreset = UI.dropdown(aBox, "Lighting preset", LIGHT_ORDER, "Default", function(v) M.lightPreset = v; if M.lightOn then M.applyLight() end end)
     modUI.clock = UI.slider(aBox, "Time of Day", 0, 24, 0.5, M.clockTime, "h", function(v) M.clockTime = v; if M.lightOn then Lighting.ClockTime = v end end)
+    opt("noFog", UI.toggle(aBox, "No Fog", false, function(v) M.applyNoFog(v) end, { id = "nofog", name = "no fog", mode = "Toggle" }))
+
+    local gBox = UI.box(L, "Color Grading")
+    opt("gradeOn", UI.toggle(gBox, "Enable Grading", false, function(v) M.gradeOn = v; M.applyGrade() end, { id = "grade", name = "grading", mode = "Toggle" }))
+    opt("gradeSat", UI.slider(gBox, "Saturation", -1, 1, 0.05, 0, "", function(v) M.gradeSat = v; M.applyGrade() end))
+    opt("gradeCon", UI.slider(gBox, "Contrast", -1, 1, 0.05, 0, "", function(v) M.gradeCon = v; M.applyGrade() end))
+    opt("gradeBri", UI.slider(gBox, "Brightness", -0.5, 0.5, 0.05, 0, "", function(v) M.gradeBri = v; M.applyGrade() end))
+    UI.optColor("gradeTint", gBox, "Grade Tint", function() return M.gradeTint end, function(c) M.gradeTint = c; M.applyGrade() end)
 
     local pBox = UI.box(L, "Performance")
     modUI.lowGfx = UI.toggle(pBox, "FPS Boost (Low GFX)", false, function(v) M.applyLowGfx(v) end, { id = "lowgfx", name = "low gfx", mode = "Toggle" })
+    opt("noFx", UI.toggle(pBox, "No Bloom / SunRays / DoF", false, function(v) M.applyNoFx(v) end))
     modUI.fpsCap = UI.slider(pBox, "FPS Cap", 60, 500, 10, M.fpsCap, "", function(v) M.fpsCap = v; if type(setfpscap) == "function" then pcall(setfpscap, v) end end)
     UI.label(pBox, "skips viewmodels & characters", true)
 
@@ -1233,13 +1503,15 @@ do
     modUI.fovVal = UI.slider(cBox, "Field of View", 60, 120, 1, M.fovVal, "°", function(v) M.fovVal = v; if M.fovOn and R.mods.GM then R.mods.GM.userFOV = v end end)
     modUI.zoomOn = UI.toggle(cBox, "Smooth Zoom", true, function(v) M.zoomOn = v end, { id = "zoom", name = "smooth zoom", key = Enum.KeyCode.C, mode = "Hold" })
     modUI.zoomFov = UI.slider(cBox, "Zoom FOV", 15, 80, 1, M.zoomFov, "°", function(v) M.zoomFov = v end)
+    opt("zoomSpeed", UI.slider(cBox, "Zoom Speed", 2, 30, 1, M.zoomSpeed, "", function(v) M.zoomSpeed = v end))
 
     local vBox = UI.box(Rt, "Viewmodel Offset")
     modUI.vmOn = UI.toggle(vBox, "Enable Offset", false, function(v) M.vmOn = v end, { id = "vmoff", name = "vm offset", mode = "Toggle" })
     modUI.vmX = UI.slider(vBox, "Offset X", -1.5, 1.5, 0.05, 0, "", function(v) M.vmX = v end)
     modUI.vmY = UI.slider(vBox, "Offset Y", -1.5, 1.5, 0.05, 0, "", function(v) M.vmY = v end)
     modUI.vmZ = UI.slider(vBox, "Offset Z", -1.5, 1.5, 0.05, 0, "", function(v) M.vmZ = v end)
-    UI.btn(vBox, "Reset Offset", function() M.vmX, M.vmY, M.vmZ = 0, 0, 0; modUI.vmX.set(0); modUI.vmY.set(0); modUI.vmZ.set(0) end)
+    local rollS = opt("vmRoll", UI.slider(vBox, "Tilt", -45, 45, 1, 0, "°", function(v) M.vmRoll = v end))
+    UI.btn(vBox, "Reset Offset", function() M.vmX, M.vmY, M.vmZ, M.vmRoll = 0, 0, 0, 0; modUI.vmX.set(0); modUI.vmY.set(0); modUI.vmZ.set(0); rollS.set(0) end)
 end
 
 -- ==================== TAB 3: CROSSHAIR ====================
@@ -1248,7 +1520,8 @@ do
     local pBox = UI.box(L, "Live Preview")
     local area = S.mk("Frame", { Size = UDim2.new(1, 0, 0, 190), BorderSizePixel = 0 }, pBox)
     local aSt = S.border(area, T.cur.outline)
-    xhPrev = mkXH(area)
+    xhPrevRoot = S.mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(64, 64), BackgroundTransparency = 1 }, area)
+    xhPrev = mkXH(xhPrevRoot)
     T.on(function(c) area.BackgroundColor3 = c.bg; aSt.Color = c.outline end)
 
     local cBox = UI.box(Rt, "Crosshair")
@@ -1259,7 +1532,45 @@ do
     modUI.xhThick = UI.slider(cBox, "Thickness", 1, 6, 1, M.xhThick, "px", function(v) M.xhThick = v; syncXH() end)
     modUI.xhGap = UI.slider(cBox, "Gap", 0, 18, 1, M.xhGap, "px", function(v) M.xhGap = v; syncXH() end)
     modUI.xhColPaint = UI.colorRow(cBox, "Crosshair Color", function() return M.xhColor end, function(c) M.xhColor = c; syncXH() end)
+
+    local xBox = UI.box(L, "Extras")
+    opt("xhOutline", UI.toggle(xBox, "Outline", true, function(v) M.xhOutline = v; syncXH() end))
+    opt("xhDot", UI.toggle(xBox, "Center Dot", false, function(v) M.xhDot = v; syncXH() end))
+    opt("xhRgb", UI.toggle(xBox, "Rainbow Color", false, function(v) M.xhRgb = v; syncXH() end))
+    opt("xhDotSize", UI.slider(xBox, "Dot Size", 1, 10, 1, M.xhDotSize, "px", function(v) M.xhDotSize = v; syncXH() end))
+    opt("xhAlpha", UI.slider(xBox, "Opacity", 10, 100, 5, M.xhAlpha, "%", function(v) M.xhAlpha = v; syncXH() end))
+    opt("xhRot", UI.slider(xBox, "Rotation", 0, 90, 5, M.xhRot, "°", function(v) M.xhRot = v; syncXH() end))
+    opt("xhSpin", UI.slider(xBox, "Spin Speed", -360, 360, 15, M.xhSpin, "°/s", function(v) M.xhSpin = v; syncXH() end))
     syncXH()
+end
+
+-- ==================== TAB 4: MISC ====================
+do
+    local L, Rt = UI.cols(pages.misc)
+    local aBox = UI.box(L, "Auto Execute")
+    UI.toggle(aBox, "Auto Execute", T.autoExec, function(v)
+        T.autoExec = v; T.savePrefs(); armAutoExec()
+        notify(v and "auto execute on" or "auto execute off", true)
+    end)
+    UI.label(aBox, type(queueTp) == "function" and "reloads itself after a teleport or rejoin" or "this executor has no queue_on_teleport", true)
+    UI.label(aBox, "to load on every join, put autoexec/rush.luau from the repo in your executor's autoexec folder", true)
+    UI.btn(aBox, "Copy loader script", function()
+        if type(setclipboard) == "function" then setclipboard(LOADER); notify("loader copied", true) else notify("no clipboard access", true) end
+    end)
+
+    local sBox = UI.box(Rt, "Session")
+    opt("antiAfk", UI.toggle(sBox, "Anti-AFK", false, function(v) M.antiAfk(v) end))
+    UI.keybindRow(sBox, "Panic key (unload)", T.panicBind, function(k) T.panicBind = k; T.savePrefs() end, true)
+    UI.btn(sBox, "Rejoin Server", function()
+        local ts = svc("TeleportService")
+        if #Players:GetPlayers() <= 1 then ts:Teleport(game.PlaceId, LP) else ts:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end
+    end)
+
+    local iBox = UI.box(Rt, "Info")
+    local okE, exec = pcall(function() return identifyexecutor() end)
+    UI.label(iBox, "version " .. VERSION, true)
+    UI.label(iBox, "executor: " .. ((okE and type(exec) == "string") and exec or "unknown"), true)
+    UI.label(iBox, "place " .. tostring(game.PlaceId), true)
 end
 
 -- ==================== CONFIG SERIALIZER ====================
@@ -1275,8 +1586,9 @@ local function captureConfig()
     end
     for _, e in ipairs(KB.list) do binds[e.id] = { key = e.key and e.key.Name or "None", mode = e.mode } end
     local tc = {}; for k, c in pairs(T.cur) do tc[k] = S.cToArr(c) end
+    local opts = {}; for id, c in pairs(OPT) do opts[id] = c.get() end
     return {
-        skins = skins, wraps = wraps, invs = invs, charms = charms, customWraps = cws, binds = binds,
+        skins = skins, wraps = wraps, invs = invs, charms = charms, customWraps = cws, binds = binds, opts = opts,
         lightOn = M.lightOn, lightPreset = M.lightPreset, clockTime = M.clockTime,
         fovOn = M.fovOn, fovVal = M.fovVal, zoomOn = M.zoomOn, zoomFov = M.zoomFov,
         vmOn = M.vmOn, vmX = M.vmX, vmY = M.vmY, vmZ = M.vmZ,
@@ -1326,6 +1638,12 @@ local function applyConfig(d)
     M.xhColor = S.arrToC(d.xhColor, Color3.new(1, 1, 1))
     modUI.xhOn.set(M.xhOn); modUI.xhHide.set(M.xhHideGame); modUI.xhStyle.set(M.xhStyle)
     modUI.xhSize.set(M.xhSize); modUI.xhThick.set(M.xhThick); modUI.xhGap.set(M.xhGap); modUI.xhColPaint(); syncXH()
+    -- configs saved before an option existed leave it as it is
+    if type(d.opts) == "table" then
+        for id, c in pairs(OPT) do
+            if d.opts[id] ~= nil then pcall(c.apply, d.opts[id]); S.id() end
+        end
+    end
 
     if type(d.binds) == "table" then
         for id, bd in pairs(d.binds) do
@@ -1352,7 +1670,7 @@ local function applyConfig(d)
     T.refresh(); KB.refresh(); T.savePrefs()
 end
 
--- ==================== TAB 4: SETTINGS (MATCHES SCREENSHOT #1) ====================
+-- ==================== TAB 5: SETTINGS (MATCHES SCREENSHOT #1) ====================
 do
     local L, Rt = UI.cols(pages.settings)
 
@@ -1489,7 +1807,7 @@ S.track(UIS.InputBegan:Connect(function(inp, gp)
         if target.custom then
             target.setKey(kc ~= Enum.KeyCode.Escape and pressed or nil)
         else
-            target.key = (kc == Enum.KeyCode.Escape or kc == Enum.KeyCode.Backspace) and nil or pressed
+            target.key = if (kc == Enum.KeyCode.Escape or kc == Enum.KeyCode.Backspace) then nil else pressed
             target.held = false
             if target.paintBtn then target.paintBtn() end
             KB.refresh()
@@ -1498,6 +1816,7 @@ S.track(UIS.InputBegan:Connect(function(inp, gp)
     end
 
     if UIS:GetFocusedTextBox() then return end
+    if pressed and pressed == T.panicBind then if env.__RUSH_CLEANUP then env.__RUSH_CLEANUP() end; return end
     if pressed and pressed == T.menuBind then setOpen(not S.open); return end
     if gp or not pressed then return end
     for _, e in ipairs(KB.list) do
@@ -1524,19 +1843,19 @@ end))
 
 -- ==================== RUNTIME LOOPS ====================
 S.bind("Rush_VM", Enum.RenderPriority.Camera.Value + 2, function()
-    if not M.vmOn or (M.vmX == 0 and M.vmY == 0 and M.vmZ == 0) or not R.mods.VC then return end
+    if not M.vmOn or (M.vmX == 0 and M.vmY == 0 and M.vmZ == 0 and M.vmRoll == 0) or not R.mods.VC then return end
     local okR, rig = S.safe(R.mods.VC.rigInView)
     local okC, cb = S.safe(R.mods.VC.getCameraBone)
     if okR and rig and okC and cb and cb.Parent then
         local b = 1 - math.clamp((R.mods.GM and R.mods.GM.adsRaiseAlpha) or 0, 0, 1)
-        if b > 0.001 then cb.CFrame = cb.CFrame * CFrame.new(M.vmX * b, M.vmY * b, M.vmZ * b) end
+        if b > 0.001 then cb.CFrame = cb.CFrame * CFrame.new(M.vmX * b, M.vmY * b, M.vmZ * b) * CFrame.Angles(0, 0, math.rad(M.vmRoll * b)) end
     end
 end)
 S.bind("Rush_FOV", Enum.RenderPriority.Camera.Value + 5, function(dt)
     local cam = Workspace.CurrentCamera; if not cam then return end
     local ze = KB.byId.zoom
     local zooming = ze and KB.isActive(ze) and not UIS:GetFocusedTextBox()
-    M.zoomAlpha += ((zooming and 1 or 0) - M.zoomAlpha) * math.clamp(dt * 12, 0, 1)
+    M.zoomAlpha += ((zooming and 1 or 0) - M.zoomAlpha) * math.clamp(dt * M.zoomSpeed, 0, 1)
     local aiming = R.mods.GM and (R.mods.GM.isAiming or R.mods.GM.scopedActive)
     if M.fovOn and not aiming then cam.FieldOfView = M.fovVal end
     if M.zoomAlpha > 0.005 then
@@ -1565,8 +1884,16 @@ S.track(RunService.RenderStepped:Connect(function(dt)
             vpCam.CFrame = CFrame.lookAt(tgt - rot.LookVector * dist, tgt)
         end
     end
+    if M.xhOn and M.xhSpin ~= 0 then
+        local r = (xhRoot.Rotation + M.xhSpin * dt) % 360
+        xhRoot.Rotation = r; if xhPrevRoot then xhPrevRoot.Rotation = r end
+    end
     if now - animT > 0.033 then
         animT = now
+        if M.xhOn and M.xhRgb then
+            local c = Color3.fromHSV((now * 0.3) % 1, 0.9, 1)
+            tintXH(xhLive, c); tintXH(xhPrev, c)
+        end
         if R.pv.model and R.pv.cw and R.pv.cw.anim then R.paintCustom(R.pv.model, R.pv.cw, now) end
         if next(R.custom) ~= nil then
             local wk, g = R.activeGun()
@@ -1591,8 +1918,9 @@ env.__RUSH_CLEANUP = function()
     for k in pairs(table.clone(R.origAttrs)) do R.restoreAttr(k) end
     if aw then R.hotSwap(aw) end
     if R.pv.model and R.mods.WA and R.mods.WA.Clear then S.safe(R.mods.WA.Clear, R.pv.model) end
-    M.lightOn = false; M.applyLight()
     if M.lowGfx then M.applyLowGfx(false) end
+    M.lightOn = false; M.applyLight()
+    M.gradeOn = false; M.applyGrade(); M.applyNoFog(false); M.applyNoFx(false); M.antiAfk(false)
     if R.mods.GM then R.mods.GM.userFOV = M.origFOV end
     if Workspace.CurrentCamera then Workspace.CurrentCamera.FieldOfView = M.origFOV end
     M.xhOn = false; syncXH()
@@ -1604,5 +1932,5 @@ selectTab("skins")
 T.refresh()
 KB.refresh()
 if not T.silentLoad then
-    notify("loaded — press " .. S.keyLabel(T.menuBind) .. " to toggle")
+    notify("loaded, press " .. S.keyLabel(T.menuBind) .. " to toggle")
 end
