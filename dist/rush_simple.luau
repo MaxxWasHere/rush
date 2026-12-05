@@ -1,9 +1,3 @@
---[[
-    RUSH Client, Linoria-Style Tactical UI (CLIENT ONLY)
-    Toggle: Insert (rebindable) | Zero shadows, zero remotes, 100% reversible
-    Optional before load: getgenv().RUSH_SILENT_LOAD = true
-]]
-
 if not game:IsLoaded() then game.Loaded:Wait() end
 
 local env = (type(getgenv) == "function" and getgenv()) or _G
@@ -11,7 +5,6 @@ if type(env.__RUSH_CLEANUP) == "function" then
     pcall(env.__RUSH_CLEANUP)
     env.__RUSH_CLEANUP = nil
 end
--- LOADER sets this to 1 once the script is fetched; consumed so a manual re-run in the same session is not treated as automatic
 local AUTO_RUN = env.__RUSH_AUTO == 1
 if AUTO_RUN then env.__RUSH_AUTO = 2 end
 
@@ -27,7 +20,6 @@ local Players, RS, RunService, UIS, Lighting, Http, Stats, Workspace =
 local LP = Players.LocalPlayer
 
 local VERSION = "2.0"
--- Must match autoexec/rush.luau in the repo.
 local LOADER = [[if not game:IsLoaded() then game.Loaded:Wait() end
 local g = (getgenv and getgenv()) or _G
 if g.__RUSH_AUTO or game.GameId ~= 9938400315 then return end
@@ -37,7 +29,6 @@ g.__RUSH_AUTO = 1
 loadstring(src)()]]
 local queueTp = queue_on_teleport or queueonteleport or (type(syn) == "table" and syn.queue_on_teleport) or nil
 
--- Potassium thread-identity capability guard
 local _getId = (type(getthreadidentity) == "function" and getthreadidentity) or (type(getidentity) == "function" and getidentity)
 local _setId = (type(setthreadidentity) == "function" and setthreadidentity) or (type(setidentity) == "function" and setidentity)
 local EXEC_ID = 8
@@ -109,7 +100,6 @@ function S.arrToC(a, fb)
     return fb
 end
 
--- Filesystem helper (with in-memory fallback)
 local FS = {
     ok = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function",
     mem = {}, root = "rush_client", cfgDir = "rush_client/configs", thmDir = "rush_client/themes", wrapDir = "rush_client/wraps",
@@ -160,7 +150,6 @@ end
 function FS.cleanName(s) return tostring(s or ""):gsub("[^%w%-%_ ]", ""):gsub("^%s+", ""):gsub("%s+$", "") end
 FS.init()
 
--- Themes (sharp dark Linoria aesthetic, steel blue default matching reference)
 local BUILTIN_THEMES = {
     Default = { main = Color3.fromRGB(22, 22, 22), accent = Color3.fromRGB(59, 125, 216), bg = Color3.fromRGB(16, 16, 16), outline = Color3.fromRGB(48, 48, 48), text = Color3.fromRGB(235, 235, 235), muted = Color3.fromRGB(145, 145, 145), risk = Color3.fromRGB(225, 52, 52) },
     Violet  = { main = Color3.fromRGB(22, 21, 26), accent = Color3.fromRGB(139, 92, 246), bg = Color3.fromRGB(15, 14, 18), outline = Color3.fromRGB(52, 48, 66), text = Color3.fromRGB(238, 238, 244), muted = Color3.fromRGB(146, 144, 160), risk = Color3.fromRGB(225, 62, 78) },
@@ -176,10 +165,10 @@ local THEME_ORDER = { "Default", "Violet", "Cyan", "Crimson", "Emerald", "Rose",
 local T = {
     cur = table.clone(BUILTIN_THEMES.Default),
     preset = "Default",
-    alphaPct = 100, -- 100% opaque (matching screenshot slider "Menu Transparency: 100%")
+    alphaPct = 100,
     scale = 1, blur = false, watermark = false,
     notifs = true, notifPos = "Top Left", silentLoad = false,
-    kbMenu = true, kbMode = "Toggled", -- "Toggled" | "All"
+    kbMenu = true, kbMode = "Toggled",
     menuBind = Enum.KeyCode.Insert, panicBind = nil, autoExec = true,
     hooks = {},
 }
@@ -282,7 +271,6 @@ end
 local function wrapToData(cw)
     return { c1 = S.cToArr(cw.c1), c2 = S.cToArr(cw.c2), c3 = S.cToArr(cw.c3), mat = cw.mat.Name, ref = cw.ref, anim = cw.anim or "none", speed = cw.speed or 1 }
 end
--- One mutable wrap the Editor tab edits in place, so weapons wearing it update as you tweak.
 local EDITOR = wrapFromData("cw_editor", "Editor", {})
 CW_BY_ID.cw_editor = EDITOR
 for _, nm in ipairs(FS.listJson(FS.wrapDir)) do
@@ -293,7 +281,6 @@ for _, nm in ipairs(FS.listJson(FS.wrapDir)) do
     end
 end
 
--- RUSH client-only adapter (ZERO remotes!)
 local NIL_MARK = newproxy(false)
 local R = {
     mods = {}, folders = {}, weapons = {}, skinsByW = {}, wraps = {}, charms = {},
@@ -314,7 +301,6 @@ function R.toggleFav(k)
     if ok then FS.write(FS.root .. "/favorites.json", js) end
 end
 if AUTO_RUN then
-    -- shortcut: waits on the game's crosshair gui plus a fixed second so the game requires its own modules first; use a real ready signal if skins come up empty after an auto load
     local pg = LP:WaitForChild("PlayerGui", 15)
     if pg then pg:WaitForChild("CrosshairGui", 15) end
     task.wait(1)
@@ -518,7 +504,6 @@ if Workspace.CurrentCamera then
 end
 S.track(LP.CharacterAdded:Connect(function() task.delay(0.5, function() if S.alive then R.applyLiveCustom(true) end end) end))
 
--- Client-side Visual & QoL Module state
 local M = {
     origLight = { Brightness = Lighting.Brightness, ClockTime = Lighting.ClockTime, Ambient = Lighting.Ambient, OutdoorAmbient = Lighting.OutdoorAmbient, ExposureCompensation = Lighting.ExposureCompensation, GlobalShadows = Lighting.GlobalShadows },
     origFOV = (R.mods.GM and R.mods.GM.userFOV) or (Workspace.CurrentCamera and Workspace.CurrentCamera.FieldOfView) or 95,
@@ -579,7 +564,6 @@ function M.applyNoFog(on)
         if s.atm and s.atm.Parent then s.atm.Density, s.atm.Haze = s.d, s.h end
     end
 end
--- Blur and ColorCorrection are left alone: the game toggles those itself, and restoring a stale Enabled would stick them on.
 function M.applyNoFx(on)
     if on then
         for _, root in ipairs({ Lighting, Workspace.CurrentCamera }) do
@@ -625,7 +609,6 @@ function M.applyLowGfx(on)
     end
 end
 
--- Keybinds registry (drives floating Keybinds overlay matching reference #2)
 local KB = { list = {}, byId = {}, refresh = function() end }
 function KB.register(id, name, defKey, defMode, getEnabled, setEnabled)
     local entry = { id = id, name = name, key = defKey, mode = defMode or "Toggle", held = false, get = getEnabled, set = setEnabled, paintBtn = nil }
@@ -637,11 +620,9 @@ function KB.isActive(e)
     return e.get()
 end
 
--- Controls registered here are saved and loaded with configs under "opts": id -> { get(), apply(v) }
 local OPT = {}
 local function opt(id, ctl) OPT[id] = ctl; return ctl end
 
--- ScreenGui (ZERO drop shadows, crisp flat Miter borders, Font.Code)
 local gui = S.mk("ScreenGui", { Name = "RushClient_UI", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, S.guiParent())
 local overlay = S.mk("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 100 }, gui)
 local blurFx = S.mk("BlurEffect", { Name = "__Rush_Blur", Size = 0, Enabled = false }, Lighting)
@@ -661,7 +642,6 @@ local function makeDraggable(handle, target)
     S.track(UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end end))
 end
 
--- Flat crisp notifications stack
 local notifStack = S.mk("Frame", { Position = UDim2.fromOffset(10, 10), Size = UDim2.fromOffset(260, 200), BackgroundTransparency = 1, ZIndex = 90 }, gui)
 local notifLayout = S.mk("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, notifStack)
 T.on(function()
@@ -684,7 +664,6 @@ local function notify(msg, force)
     task.delay(2.6, function() if f and f.Parent then f:Destroy() end end)
 end
 
--- Floating Watermark (flat tactical bar, optional)
 local wm = S.mk("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 10), Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BorderSizePixel = 0, Visible = false, ZIndex = 40 }, gui)
 local wmOut = S.border(wm, T.cur.accent)
 local wmTop = S.mk("Frame", { Size = UDim2.new(1, 0, 0, 2), BorderSizePixel = 0 }, wm)
@@ -692,7 +671,6 @@ local wmLbl = S.mk("TextLabel", { Position = UDim2.fromOffset(8, 1), Size = UDim
 makeDraggable(wm, wm)
 T.on(function(c) wm.BackgroundColor3 = c.bg; wmOut.Color = c.outline; wmTop.BackgroundColor3 = c.accent; wmLbl.TextColor3 = c.text; wm.Visible = T.watermark end)
 
--- Floating Keybinds Window (matches Screenshot #2!)
 local kbWin = S.mk("Frame", { Position = UDim2.new(0, 12, 0.42, 0), Size = UDim2.fromOffset(195, 22), AutomaticSize = Enum.AutomaticSize.XY, BorderSizePixel = 0, ZIndex = 45 }, gui)
 local kbStroke = S.border(kbWin, T.cur.accent)
 local kbTop = S.mk("Frame", { Size = UDim2.new(1, 0, 0, 2), BorderSizePixel = 0 }, kbWin)
@@ -724,7 +702,6 @@ KB.refresh = function()
 end
 T.on(function(c) kbWin.BackgroundColor3 = c.bg; kbStroke.Color = c.accent; kbTop.BackgroundColor3 = c.accent; kbTitle.TextColor3 = c.text; KB.refresh() end)
 
--- Custom Crosshair overlay
 local xhRoot = S.mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(64, 64), BackgroundTransparency = 1, Visible = false, ZIndex = 5 }, gui)
 local XH_KEYS = { "top", "bot", "left", "right", "dot" }
 local function mkXH(parent)
@@ -771,7 +748,6 @@ local function syncXH()
     end
 end
 
--- Main Window (NO shadows, sharp 0px double-bordered Linoria frame)
 local outer = S.mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(556, 560), BorderSizePixel = 0, Visible = not T.silentLoad }, gui)
 S.open = not T.silentLoad
 local winScale = S.mk("UIScale", { Scale = T.scale }, outer)
@@ -779,13 +755,11 @@ S.border(outer, Color3.new(0, 0, 0))
 local inner = S.mk("Frame", { Position = UDim2.fromOffset(1, 1), Size = UDim2.new(1, -2, 1, -2), BorderSizePixel = 0 }, outer)
 local innerBorder = S.border(inner, T.cur.outline)
 
--- Title bar
 local tBar = S.mk("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 }, inner)
 local titleLbl = S.mk("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 13, TextStrokeTransparency = 0.2, Text = "Rush Enhancements  -  client only" }, tBar)
 local gameLbl = S.mk("TextLabel", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 0), Size = UDim2.fromOffset(60, 26), BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right, TextStrokeTransparency = 0.2, Text = "RUSH" }, tBar)
 makeDraggable(tBar, outer)
 
--- Inner bordered shell containing top tabs + page frame
 local shell = S.mk("Frame", { Position = UDim2.fromOffset(8, 28), Size = UDim2.new(1, -16, 1, -36), BorderSizePixel = 0 }, inner)
 local shellOut = S.border(shell, T.cur.outline)
 local tabStrip = S.mk("Frame", { Position = UDim2.fromOffset(6, 5), Size = UDim2.new(1, -12, 0, 24), BackgroundTransparency = 1 }, shell)
@@ -812,7 +786,6 @@ local function setOpen(st)
     KB.refresh()
 end
 
--- Tabs
 local pages, tabBtns, curTab = {}, {}, "skins"
 local function selectTab(name)
     curTab = name; closePopup()
@@ -836,7 +809,6 @@ for _, tn in ipairs({ "skins", "visuals", "crosshair", "misc", "settings" }) do
 end
 T.on(function() selectTab(curTab) end)
 
--- ==================== LINORIA CONTROL BUILDERS ====================
 local UI = {}
 function UI.cols(pg)
     local l = S.mk("ScrollingFrame", { Size = UDim2.new(0.5, -4, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, pg)
@@ -1119,7 +1091,6 @@ function UI.optColor(id, parent, labelText, getCol, setCol)
     }
 end
 
--- ==================== TAB 1: SKINS & WRAPS (CLIENT ONLY) ====================
 local skinUI = {}
 do
     local L, Rt = UI.cols(pages.skins)
@@ -1228,7 +1199,6 @@ do
         skinUI.refresh(); notify("restored all cosmetics")
     end, true)
 
-    -- Right tabbed browser
     local subTabs, selSub = UI.tabBox(Rt, { "Skins", "Wraps", "Custom", "Charms", "Editor" })
     local listFrame = S.mk("Frame", { Size = UDim2.new(1, 0, 0, 444), BackgroundTransparency = 1 }, subTabs.Skins)
     local sInput = UI.input(listFrame, nil, "name or rarity | rmb = favorite")
@@ -1244,7 +1214,6 @@ do
     end
     local _ = selSub
 
-    -- Editor sub-tab: tweaks EDITOR live, saves copies to rush_client/wraps
     do
         local E = subTabs.Editor
         local function edChanged()
@@ -1390,7 +1359,6 @@ do
         end
         local ctr, sz = visibleBounds(cl)
         cl:PivotTo(cl:GetPivot() - ctr)
-        -- Re-measure after PivotTo so camera ALWAYS centers dead-on visible geometry
         local ctr2, sz2 = visibleBounds(cl)
         R.pv.model, R.pv.target, R.pv.size, R.pv.zoom = cl, ctr2, sz2, 1
         R.pv.yaw = (sz2.Z > sz2.X) and math.rad(68) or math.rad(22)
@@ -1405,7 +1373,6 @@ do
         local function hit(it)
             return q == "" or it.name:lower():find(q, 1, true) or (type(it.rarity) == "string" and it.rarity:lower():find(q, 1, true))
         end
-        -- fk is the favorites key; rows without one (Default, None) cannot be starred and stay on top
         local function row(ord, name, tag, rc, c1, c2, act, click, fk)
             local fav = fk ~= nil and R.favs[fk] == true
             if fav then name = "* " .. name end
@@ -1471,7 +1438,6 @@ do
     skinUI.refresh()
 end
 
--- ==================== TAB 2: VISUALS & MODULES ====================
 local modUI = {}
 do
     local L, Rt = UI.cols(pages.visuals)
@@ -1514,7 +1480,6 @@ do
     UI.btn(vBox, "Reset Offset", function() M.vmX, M.vmY, M.vmZ, M.vmRoll = 0, 0, 0, 0; modUI.vmX.set(0); modUI.vmY.set(0); modUI.vmZ.set(0); rollS.set(0) end)
 end
 
--- ==================== TAB 3: CROSSHAIR ====================
 do
     local L, Rt = UI.cols(pages.crosshair)
     local pBox = UI.box(L, "Live Preview")
@@ -1544,7 +1509,6 @@ do
     syncXH()
 end
 
--- ==================== TAB 4: MISC ====================
 do
     local L, Rt = UI.cols(pages.misc)
     local aBox = UI.box(L, "Auto Execute")
@@ -1553,7 +1517,7 @@ do
         notify(v and "auto execute on" or "auto execute off", true)
     end)
     UI.label(aBox, type(queueTp) == "function" and "reloads itself after a teleport or rejoin" or "this executor has no queue_on_teleport", true)
-    UI.label(aBox, "to load on every join, put autoexec/rush.luau from the repo in your executor's autoexec folder", true)
+    UI.label(aBox, "to load on every join, paste the loader below into a file in your executor's autoexec folder", true)
     UI.btn(aBox, "Copy loader script", function()
         if type(setclipboard) == "function" then setclipboard(LOADER); notify("loader copied", true) else notify("no clipboard access", true) end
     end)
@@ -1573,7 +1537,6 @@ do
     UI.label(iBox, "place " .. tostring(game.PlaceId), true)
 end
 
--- ==================== CONFIG SERIALIZER ====================
 local setUI = {}
 local function captureConfig()
     local skins, wraps, invs, charms, cws, binds = {}, {}, {}, {}, {}, {}
@@ -1638,7 +1601,6 @@ local function applyConfig(d)
     M.xhColor = S.arrToC(d.xhColor, Color3.new(1, 1, 1))
     modUI.xhOn.set(M.xhOn); modUI.xhHide.set(M.xhHideGame); modUI.xhStyle.set(M.xhStyle)
     modUI.xhSize.set(M.xhSize); modUI.xhThick.set(M.xhThick); modUI.xhGap.set(M.xhGap); modUI.xhColPaint(); syncXH()
-    -- configs saved before an option existed leave it as it is
     if type(d.opts) == "table" then
         for id, c in pairs(OPT) do
             if d.opts[id] ~= nil then pcall(c.apply, d.opts[id]); S.id() end
@@ -1670,11 +1632,9 @@ local function applyConfig(d)
     T.refresh(); KB.refresh(); T.savePrefs()
 end
 
--- ==================== TAB 5: SETTINGS (MATCHES SCREENSHOT #1) ====================
 do
     local L, Rt = UI.cols(pages.settings)
 
-    -- Left Top: Menu | Notifications
     local mTabs = UI.tabBox(L, { "Menu", "Notifications" })
     setUI.mbind = UI.keybindRow(mTabs.Menu, "Menu bind", T.menuBind, function(k) T.menuBind = k; T.savePrefs(); notify("menu bind: " .. S.keyLabel(k)) end)
     setUI.kb = UI.toggle(mTabs.Menu, "Keybind Menu", T.kbMenu, function(v) T.kbMenu = v; KB.refresh(); T.savePrefs() end)
@@ -1687,7 +1647,6 @@ do
     setUI.wm = UI.toggle(mTabs.Notifications, "Watermark", T.watermark, function(v) T.watermark = v; T.refresh(); T.savePrefs() end)
     UI.btn(mTabs.Notifications, "Test Notification", function() notify("rush client active (client only)", true) end)
 
-    -- Left Bottom: Themes | Background
     local tTabs = UI.tabBox(L, { "Themes", "Background" })
     UI.colorRow(tTabs.Themes, "Main Color",       function() return T.cur.main end,    function(c) T.cur.main = c; T.refresh() end)
     UI.colorRow(tTabs.Themes, "Accent Color",     function() return T.cur.accent end,  function(c) T.cur.accent = c; T.refresh() end)
@@ -1728,7 +1687,6 @@ do
     setUI.blur = UI.toggle(tTabs.Background, "Menu Blur", T.blur, function(v) T.blur = v; T.refresh(); T.savePrefs() end)
     UI.label(tTabs.Background, "shadows disabled (flat mode)", true)
 
-    -- Right Top: Configuration (matches Screenshot #1!)
     local cfgBox = UI.box(Rt, "Configuration")
     local cfgIn = UI.input(cfgBox, "Config name", "")
     local cfgDD = UI.dropdown(cfgBox, "Config list", FS.listJson(FS.cfgDir), nil, function() end)
@@ -1771,37 +1729,31 @@ do
     autoLbl = UI.label(cfgBox, "Current autoload config:\nnone", false)
     updAutoLbl()
 
-    -- Right Middle: Quick Info / Unload
     local sBox = UI.box(Rt, "Session")
     UI.label(sBox, FS.ok and "storage: rush_client/ (file)" or "storage: memory only", true)
     UI.label(sBox, "right-click any [bind] for mode", true)
     UI.label(sBox, "all skins/wraps are client only", true)
     UI.btn(sBox, "Unload & Restore All", function() if env.__RUSH_CLEANUP then env.__RUSH_CLEANUP() end end, true)
 
-    -- Run autoload config on startup
     local al = getAutoload()
     if al ~= "" then
         cfgDD.set(al)
         loadCfgByName(al, true)
-        -- Re-apply silent load visibility in case autoload config enabled/disabled it
         if env.RUSH_SILENT_LOAD == true then T.silentLoad = true; if setUI.silent then setUI.silent.set(true) end end
         if T.silentLoad then setOpen(false) end
     end
 end
 
--- ==================== INPUT & KEYBIND HANDLER ====================
 S.track(UIS.InputBegan:Connect(function(inp, gp)
     local kc = inp.KeyCode ~= Enum.KeyCode.Unknown and inp.KeyCode or nil
     local ut = (inp.UserInputType == Enum.UserInputType.MouseButton2 or inp.UserInputType == Enum.UserInputType.MouseButton3) and inp.UserInputType or nil
     local pressed = kc or ut
 
-    -- Dismiss open popup when clicking outside
     if S.popup and inp.UserInputType == Enum.UserInputType.MouseButton1 then
         local ap, as, mp = S.popup.AbsolutePosition, S.popup.AbsoluteSize, inp.Position
         if mp.X < ap.X or mp.X > ap.X + as.X or mp.Y < ap.Y or mp.Y > ap.Y + as.Y then closePopup() end
     end
 
-    -- Listening for keybind capture
     if S.listeningBind and pressed then
         local target = S.listeningBind; S.listeningBind = nil
         if target.custom then
@@ -1841,7 +1793,6 @@ S.track(UIS.InputEnded:Connect(function(inp)
     end
 end))
 
--- ==================== RUNTIME LOOPS ====================
 S.bind("Rush_VM", Enum.RenderPriority.Camera.Value + 2, function()
     if not M.vmOn or (M.vmX == 0 and M.vmY == 0 and M.vmZ == 0 and M.vmRoll == 0) or not R.mods.VC then return end
     local okR, rig = S.safe(R.mods.VC.rigInView)
@@ -1908,7 +1859,6 @@ S.track(RunService.RenderStepped:Connect(function(dt)
     end
 end))
 
--- Full Cleanup & Restore
 env.__RUSH_CLEANUP = function()
     S.alive = false; closePopup(); S.id()
     S.unbind("Rush_VM"); S.unbind("Rush_FOV")
