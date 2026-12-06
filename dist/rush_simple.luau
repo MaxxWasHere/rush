@@ -19,7 +19,7 @@ local Players, RS, RunService, UIS, Lighting, Http, Stats, Workspace =
     svc("Lighting"), svc("HttpService"), svc("Stats"), svc("Workspace")
 local LP = Players.LocalPlayer
 
-local VERSION = "3.0"
+local VERSION = "3.1"
 local LOADER = [[if not game:IsLoaded() then game.Loaded:Wait() end
 local g = (getgenv and getgenv()) or _G
 if g.__RUSH_AUTO or game.GameId ~= 9938400315 then return end
@@ -622,9 +622,28 @@ function Arms.apply()
     end
 end
 
+local Gfx = { on = false, bloom = 45, rays = 30, haze = 0, clouds = 0, dof = 0, mblur = 0, vig = 0, grain = 0, bars = false, future = false, inst = {}, texs = {}, imgs = {}, blur = 0 }
+local Px = {
+    auraOn = false, auraStyle = "Sparks", auraColor = Color3.fromRGB(255, 170, 60), auraAmt = 100,
+    glowOn = false, glowColor = Color3.fromRGB(90, 160, 255), outOn = false, outColor = Color3.fromRGB(255, 255, 255), outFill = 0,
+    wx = "None", wxAmt = 100, hitOn = false, killFx = "None", fxColor = Color3.fromRGB(255, 80, 80), pulse = false, banner = false,
+    bodies = setmetatable({}, { __mode = "k" }),
+}
+local Anim = {
+    sway = 0, bob = 0, tilt = 0, breathe = false, land = false, inspect = false, flourish = "None", equip = "None",
+    gun = nil, equipT = -10, killT = -10, sx = 0, sy = 0, roll = 0, phase = 0, mv = 0, dip = 0, dipV = 0, vy = 0, air = false, insp = 0,
+}
+
 function R.liveExtras()
     local _, g = R.activeGun()
-    if g then Stud.model(g, Stud.on) end
+    if g then
+        Stud.model(g, Stud.on)
+        if Px.gun then Px.gun(g) end
+    end
+    if g ~= Anim.gun then
+        Anim.gun = g
+        if g then Anim.equipT = os.clock() end
+    end
     Arms.apply()
 end
 function R.refreshLive()
@@ -655,7 +674,7 @@ local M = {
     xhOutline = true, xhAlpha = 100, xhDot = false, xhDotSize = 3, xhRot = 0, xhSpin = 0, xhRgb = false,
     zoomSpeed = 12, vmRoll = 0,
     gradeOn = false, gradeSat = 0, gradeCon = 0, gradeBri = 0, gradeTint = Color3.new(1, 1, 1), grade = nil,
-    fogSnap = nil, fxSnap = {}, afk = nil,
+    fogSnap = nil, fxSnap = {}, afk = nil, noFog = false, cycle = 0,
 }
 local LIGHT_ORDER = { "Default", "Fullbright", "Midnight", "Sunset", "Cyber", "Clean", "Arctic", "Noir", "Vivid" }
 local LIGHTS = {
@@ -691,23 +710,55 @@ function M.applyGrade()
     if not M.grade or not M.grade.Parent then M.grade = S.mk("ColorCorrectionEffect", { Name = "__Rush_Grade" }, Lighting) end
     M.grade.Saturation, M.grade.Contrast, M.grade.Brightness, M.grade.TintColor = M.gradeSat, M.gradeCon, M.gradeBri, M.gradeTint
 end
-function M.applyNoFog(on)
-    if on and not M.fogSnap then
-        local atm = Lighting:FindFirstChildOfClass("Atmosphere")
-        M.fogSnap = { fs = Lighting.FogStart, fe = Lighting.FogEnd, atm = atm, d = atm and atm.Density, h = atm and atm.Haze }
-        Lighting.FogStart, Lighting.FogEnd = 1e6, 1e6
-        if atm then atm.Density, atm.Haze = 0, 0 end
-    elseif not on and M.fogSnap then
-        local s = M.fogSnap; M.fogSnap = nil
-        Lighting.FogStart, Lighting.FogEnd = s.fs, s.fe
-        if s.atm and s.atm.Parent then s.atm.Density, s.atm.Haze = s.d, s.h end
+function M.applyAtm()
+    local haze = (Gfx.on and Gfx.haze > 0) and Gfx.haze / 100 or nil
+    local s = M.fogSnap
+    if s then
+        -- maps bring their own Atmosphere, so the one we snapshotted can be gone
+        local other
+        for _, ch in ipairs(Lighting:GetChildren()) do if ch:IsA("Atmosphere") and ch ~= s.atm then other = ch end end
+        if not s.atm.Parent or (s.own and other) then
+            if s.own then s.atm:Destroy() end
+            Lighting.FogStart, Lighting.FogEnd = s.fs, s.fe
+            s = nil; M.fogSnap = nil
+        end
     end
+    if not (M.noFog or haze) then
+        M.fogSnap = nil
+        if s then
+            Lighting.FogStart, Lighting.FogEnd = s.fs, s.fe
+            if s.own then s.atm:Destroy() elseif s.atm.Parent then s.atm.Density, s.atm.Haze, s.atm.Glare = s.d, s.h, s.g end
+        end
+        return
+    end
+    if not s then
+        local atm = Lighting:FindFirstChildOfClass("Atmosphere")
+        local own = atm == nil
+        if own then atm = S.mk("Atmosphere", { Name = "__Rush_Atm", Density = 0, Haze = 0, Glare = 0 }, Lighting) end
+        s = { fs = Lighting.FogStart, fe = Lighting.FogEnd, atm = atm, own = own, d = atm.Density, h = atm.Haze, g = atm.Glare }
+        M.fogSnap = s
+    end
+    if M.noFog then
+        Lighting.FogStart, Lighting.FogEnd = 1e6, 1e6
+        s.atm.Density, s.atm.Haze, s.atm.Glare = 0, 0, 0
+    else
+        Lighting.FogStart, Lighting.FogEnd = s.fs, s.fe
+        s.atm.Density, s.atm.Haze, s.atm.Glare = 0.25 + haze * 0.3, haze * 2.2, haze * 0.6
+    end
+end
+function M.applyNoFog(on) M.noFog = on; M.applyAtm() end
+for _, ev in ipairs({ Lighting.ChildAdded, Lighting.ChildRemoved }) do
+    S.track(ev:Connect(function(ch)
+        if M.fogSnap and ch:IsA("Atmosphere") and ch.Name ~= "__Rush_Atm" then
+            task.defer(function() if S.alive then S.id(); M.applyAtm() end end)
+        end
+    end))
 end
 function M.applyNoFx(on)
     if on then
         for _, root in ipairs({ Lighting, Workspace.CurrentCamera }) do
             for _, e in ipairs(root:GetChildren()) do
-                if (e:IsA("BloomEffect") or e:IsA("SunRaysEffect") or e:IsA("DepthOfFieldEffect")) and e.Enabled then
+                if (e:IsA("BloomEffect") or e:IsA("SunRaysEffect") or e:IsA("DepthOfFieldEffect")) and e.Enabled and e.Name:sub(1, 6) ~= "__Rush" then
                     M.fxSnap[e] = true; e.Enabled = false
                 end
             end
@@ -746,6 +797,390 @@ function M.applyLowGfx(on)
         end
         table.clear(M.gfxSnap)
     end
+end
+
+Gfx.order = { "Cinematic", "Ultra", "Golden Hour", "Neon Night", "Dream", "Clean" }
+Gfx.looks = {
+    Cinematic       = { gfxBloom = 40,  gfxRays = 35, gfxHaze = 20, gfxClouds = 40, gfxDof = 15, gfxMblur = 30, gfxVig = 45, gfxGrain = 20, gfxBars = true },
+    Ultra           = { gfxBloom = 55,  gfxRays = 50, gfxHaze = 15, gfxClouds = 55, gfxDof = 0,  gfxMblur = 0,  gfxVig = 15, gfxGrain = 0,  gfxBars = false },
+    ["Golden Hour"] = { gfxBloom = 60,  gfxRays = 80, gfxHaze = 35, gfxClouds = 45, gfxDof = 10, gfxMblur = 15, gfxVig = 30, gfxGrain = 10, gfxBars = false, light = "Sunset" },
+    ["Neon Night"]  = { gfxBloom = 85,  gfxRays = 0,  gfxHaze = 25, gfxClouds = 20, gfxDof = 0,  gfxMblur = 25, gfxVig = 40, gfxGrain = 15, gfxBars = false, light = "Cyber" },
+    Dream           = { gfxBloom = 100, gfxRays = 60, gfxHaze = 40, gfxClouds = 60, gfxDof = 30, gfxMblur = 0,  gfxVig = 25, gfxGrain = 0,  gfxBars = false, light = "Vivid" },
+    Clean           = { gfxBloom = 20,  gfxRays = 15, gfxHaze = 0,  gfxClouds = 0,  gfxDof = 0,  gfxMblur = 0,  gfxVig = 0,  gfxGrain = 0,  gfxBars = false },
+}
+-- fn(x, y) gets -1..1 and returns grey 0..255 and alpha 0..1
+function Gfx.tex(key, n, fn)
+    if Gfx.texs[key] == nil then
+        Gfx.texs[key] = false
+        pcall(function()
+            local img = svc("AssetService"):CreateEditableImage({ Size = Vector2.new(n, n) })
+            local buf = buffer.create(n * n * 4)
+            for y = 0, n - 1 do
+                for x = 0, n - 1 do
+                    local v, a = fn((x + 0.5) / n * 2 - 1, (y + 0.5) / n * 2 - 1)
+                    buffer.writeu32(buf, (y * n + x) * 4, v + v * 256 + v * 65536 + math.floor(255 * a) * 16777216)
+                end
+            end
+            img:WritePixelsBuffer(Vector2.zero, Vector2.new(n, n), buf)
+            Gfx.texs[key] = Content.fromObject(img); table.insert(Gfx.imgs, img)
+        end)
+        S.id()
+    end
+    return Gfx.texs[key]
+end
+function Gfx.fx(key, cls, want, props)
+    local e = Gfx.inst[key]
+    if not want then
+        if e then e:Destroy(); Gfx.inst[key] = nil end
+        return
+    end
+    if not e or not e.Parent then e = S.mk(cls, { Name = "__Rush_" .. key }, Lighting); Gfx.inst[key] = e end
+    for k, v in pairs(props) do e[k] = v end
+end
+function Gfx.setFuture(on)
+    if type(sethiddenproperty) ~= "function" or type(gethiddenproperty) ~= "function" then return end
+    if on and Gfx.tech == nil then
+        local ok, t = pcall(gethiddenproperty, Lighting, "Technology")
+        if ok and typeof(t) == "EnumItem" then Gfx.tech = t; pcall(sethiddenproperty, Lighting, "Technology", Enum.Technology.Future) end
+    elseif not on and Gfx.tech ~= nil then
+        pcall(sethiddenproperty, Lighting, "Technology", Gfx.tech); Gfx.tech = nil
+    end
+    S.id()
+end
+function Gfx.setClouds(pct)
+    local c = Gfx.cloud
+    if pct <= 0 then
+        if c then
+            local s = Gfx.cloudSnap
+            if s then c.Cover, c.Density, c.Enabled = s[1], s[2], s[3] else c:Destroy() end
+            Gfx.cloud, Gfx.cloudSnap = nil, nil
+        end
+        return
+    end
+    if not c or not c.Parent then
+        local terr = Workspace:FindFirstChildOfClass("Terrain"); if not terr then return end
+        c = terr:FindFirstChildOfClass("Clouds")
+        if c then Gfx.cloudSnap = { c.Cover, c.Density, c.Enabled } else c = S.mk("Clouds", { Name = "__Rush_Clouds" }, terr); Gfx.cloudSnap = nil end
+        Gfx.cloud = c
+    end
+    c.Enabled, c.Cover, c.Density = true, 0.35 + pct / 100 * 0.5, 0.4 + pct / 100 * 0.5
+end
+function Gfx.paintOverlay()
+    if not Gfx.vigImg then return end
+    local on = Gfx.on
+    local vig = on and Gfx.vig > 0 and Gfx.tex("vig", 128, function(x, y)
+        local k = math.clamp((math.sqrt(x * x + y * y) - 0.45) / 0.95, 0, 1)
+        return 0, k * k
+    end)
+    Gfx.vigImg.Visible = vig and true or false
+    if vig then Gfx.vigImg.ImageContent, Gfx.vigImg.ImageTransparency = vig, 1 - Gfx.vig / 100 end
+    local grain = on and Gfx.grain > 0 and Gfx.tex("grain", 64, function() return math.random(0, 1) * 255, math.random() end)
+    Gfx.grainImg.Visible = grain and true or false
+    if grain then Gfx.grainImg.ImageContent, Gfx.grainImg.ImageTransparency = grain, 1 - Gfx.grain / 100 * 0.22 end
+    local h = (on and Gfx.bars) and 0.1 or 0
+    if h ~= Gfx.barH then
+        Gfx.barH = h
+        for _, bar in ipairs({ Gfx.barT, Gfx.barB }) do
+            svc("TweenService"):Create(bar, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(1, 0, h, 0) }):Play()
+        end
+    end
+end
+function Gfx.apply()
+    local on = Gfx.on
+    local b, r, d = Gfx.bloom / 100, Gfx.rays / 100, Gfx.dof / 100
+    Gfx.fx("Bloom", "BloomEffect", on and b > 0, { Intensity = 0.3 + b * 1.1, Size = 18 + b * 30, Threshold = 1.9 - b * 0.9 })
+    Gfx.fx("Rays", "SunRaysEffect", on and r > 0, { Intensity = r * 0.35, Spread = 0.6 + r * 0.4 })
+    Gfx.fx("Dof", "DepthOfFieldEffect", on and d > 0, { FarIntensity = d * 0.75, NearIntensity = 0, FocusDistance = 30, InFocusRadius = 70 - d * 30 })
+    Gfx.fx("MBlur", "BlurEffect", on and Gfx.mblur > 0, { Size = 0 })
+    if on and not Gfx.snap then
+        Gfx.snap = { ShadowSoftness = Lighting.ShadowSoftness, EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale, EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale }
+    end
+    if Gfx.snap then
+        for k, v in pairs(Gfx.snap) do Lighting[k] = on and (k == "ShadowSoftness" and 0.3 or 1) or v end
+        if not on then Gfx.snap = nil end
+    end
+    Gfx.setFuture(on and Gfx.future)
+    Gfx.setClouds(on and Gfx.clouds or 0)
+    M.applyAtm()
+    Gfx.paintOverlay()
+end
+function Gfx.step(dt)
+    local g = Gfx.grainImg
+    if g and g.Visible then g.Position = UDim2.fromOffset(-math.random(0, 127), -math.random(0, 127)) end
+    local e = Gfx.inst.MBlur; if not e then return end
+    local cam = Workspace.CurrentCamera; if not cam then return end
+    local look = cam.CFrame.LookVector
+    local ang = Gfx.look and math.acos(math.clamp(look:Dot(Gfx.look), -1, 1)) or 0
+    Gfx.look = look
+    local target = math.clamp((ang / math.max(dt, 0.004) - 0.6) / 8, 0, 1) * Gfx.mblur / 100 * 24
+    Gfx.blur += (target - Gfx.blur) * math.clamp(dt * 14, 0, 1)
+    e.Size = Gfx.blur
+end
+
+-- every texture here ships with the Roblox client, nothing is downloaded
+Px.tex = "rbxasset://textures/particles/"
+Px.styleOrder = { "Sparks", "Flame", "Embers", "Smoke", "Frost", "Stars", "Rainbow" }
+Px.styles = {
+    Sparks   = { tex = "sparkles_main.dds",              s0 = 0.22, s1 = 0,    l0 = 0.25, l1 = 0.6,  v0 = 1.5, v1 = 4,   spread = 180, acc = Vector3.new(0, -8, 0),   le = 0.5,   rate = 26, rot = 180 },
+    Flame    = { tex = "fire_main.dds",                  s0 = 0.5,  s1 = 0.1,  l0 = 0.3,  l1 = 0.55, v0 = 1,   v1 = 2.2, spread = 20,  acc = Vector3.new(0, 3, 0),    le = 0.6, rate = 30, rot = 90 },
+    Embers   = { tex = "explosion01_implosion_main.dds", s0 = 0.09, s1 = 0.02, l0 = 0.6,  l1 = 1.2,  v0 = 0.6, v1 = 1.6, spread = 40,  acc = Vector3.new(0, 2.5, 0),  le = 0.6,   rate = 34 },
+    Smoke    = { tex = "smoke_main.dds",                 s0 = 0.25, s1 = 0.9,  l0 = 0.7,  l1 = 1.3,  v0 = 0.4, v1 = 1.1, spread = 30,  acc = Vector3.new(0, 1.2, 0),  le = 0,   rate = 14, rot = 40 },
+    Frost    = { tex = "explosion01_implosion_main.dds", s0 = 0.08, s1 = 0.03, l0 = 0.8,  l1 = 1.5,  v0 = 0.2, v1 = 0.7, spread = 180, acc = Vector3.new(0, -1.4, 0), le = 0.4, rate = 30 },
+    Stars    = { tex = "sparkles_main.dds",              s0 = 0.05, s1 = 0.3,  l0 = 0.5,  l1 = 0.9,  v0 = 0,   v1 = 0.3, spread = 180, acc = Vector3.new(0, 0, 0),    le = 0.5,   rate = 14, rot = 60 },
+    Rainbow  = { tex = "sparkles_main.dds",              s0 = 0.2,  s1 = 0.04, l0 = 0.4,  l1 = 0.8,  v0 = 1,   v1 = 3,   spread = 180, acc = Vector3.new(0, -3, 0),   le = 0.4,   rate = 30, rot = 180, rainbow = true },
+    Confetti = { tex = "SquareParticle.png",             s0 = 0.22, s1 = 0.22, l0 = 1.2,  l1 = 2,    v0 = 14,  v1 = 26,  spread = 60,  acc = Vector3.new(0, -32, 0),  le = 0,   rate = 0,  rot = 400, rainbow = true, drag = 2 },
+}
+do
+    local kp = {}
+    for i = 0, 6 do table.insert(kp, ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 6, 0.85, 1))) end
+    Px.rainbow = ColorSequence.new(kp)
+end
+function Px.emitter(st, color, parent, scale, rate, locked)
+    return S.mk("ParticleEmitter", {
+        Name = "__RushFx", Texture = Px.tex .. st.tex,
+        Color = st.rainbow and Px.rainbow or ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.35), color),
+        Size = NumberSequence.new(st.s0 * scale, st.s1 * scale),
+        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.6, 0), NumberSequenceKeypoint.new(1, 1) }),
+        Lifetime = NumberRange.new(st.l0, st.l1), Speed = NumberRange.new(st.v0 * scale, st.v1 * scale),
+        SpreadAngle = Vector2.new(st.spread, st.spread), Acceleration = st.acc * scale, Drag = st.drag or 0,
+        Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-(st.rot or 0), st.rot or 0),
+        LightEmission = st.le, LightInfluence = 0, Rate = rate, Enabled = rate > 0, LockedToPart = locked,
+    }, parent)
+end
+function Px.body(g)
+    local b = Px.bodies[g]
+    if b and b.Parent then return b end
+    local vol = 0; b = nil
+    for _, p in ipairs(g:GetDescendants()) do
+        if paintable(p) then
+            local v = p.Size.X * p.Size.Y * p.Size.Z
+            if v > vol then b, vol = p, v end
+        end
+    end
+    Px.bodies[g] = b
+    return b
+end
+function Px.gun(g)
+    for _, d in ipairs(g:GetDescendants()) do if d.Name == "__RushFx" then d:Destroy() end end
+    local body = Px.body(g); if not body then return end
+    if Px.auraOn then
+        local st = Px.styles[Px.auraStyle] or Px.styles.Sparks
+        Px.emitter(st, Px.auraColor, body, 1, st.rate * Px.auraAmt / 100, true)
+    end
+    if Px.glowOn then S.mk("PointLight", { Name = "__RushFx", Color = Px.glowColor, Brightness = 1.8, Range = 8, Shadows = false }, body) end
+    if Px.outOn then
+        S.mk("Highlight", { Name = "__RushFx", Adornee = g, FillColor = Px.outColor, OutlineColor = Px.outColor, FillTransparency = 1 - Px.outFill / 100, OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.Occluded }, g)
+    end
+end
+
+Px.wxOrder = { "None", "Snow", "Rain", "Embers", "Fireflies", "Dust", "Confetti" }
+Px.weather = {
+    Snow      = { tex = "explosion01_implosion_main.dds", y = 24, h = 1,  size = 0.32, l = 8,    v0 = 3.5, v1 = 6,   rate = 220, acc = Vector3.new(0.8, 0, 0.4), color = Color3.fromRGB(255, 255, 255), le = 0.5 },
+    Rain      = { tex = "SquareParticle.png",             y = 26, h = 1,  size = 0.5,  l = 0.75, v0 = 55,  v1 = 70,  rate = 480, acc = Vector3.new(0, 0, 0),     color = Color3.fromRGB(190, 210, 235), le = 0.2, squash = 2.6, tr = 0.55 },
+    Embers    = { tex = "explosion01_implosion_main.dds", y = -8, h = 1,  size = 0.22, l = 6,    v0 = 2,   v1 = 4.5, rate = 60,  acc = Vector3.new(0.5, 0.6, 0), color = Color3.fromRGB(255, 130, 40),  le = 1,   up = true },
+    Fireflies = { tex = "explosion01_implosion_main.dds", y = 4,  h = 18, size = 0.3,  l = 5,    v0 = 0.3, v1 = 1.2, rate = 28,  acc = Vector3.new(0, 0, 0),     color = Color3.fromRGB(200, 255, 110), le = 1,   vol = true },
+    Dust      = { tex = "explosion01_implosion_main.dds", y = 2,  h = 20, size = 0.12, l = 6,    v0 = 0.2, v1 = 0.8, rate = 70,  acc = Vector3.new(0.3, 0, 0.1), color = Color3.fromRGB(255, 244, 225), le = 0.3, vol = true, tr = 0.5 },
+    Confetti  = { tex = "SquareParticle.png",             y = 22, h = 1,  size = 0.2,  l = 6,    v0 = 4,   v1 = 7,   rate = 120, acc = Vector3.new(0.6, 0, 0.3), le = 0,   rot = 300, rainbow = true },
+}
+function Px.setWeather(name)
+    Px.wx = name
+    if Px.wxPart then Px.wxPart:Destroy(); Px.wxPart, Px.wxEm = nil, nil end
+    local w = Px.weather[name]
+    local cam = Workspace.CurrentCamera
+    if not w or not cam then return end
+    local part = S.mk("Part", { Name = "__RushFx", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(80, w.h, 80) }, cam)
+    local tr, kp = w.tr or 0, NumberSequenceKeypoint.new
+    Px.wxEm = S.mk("ParticleEmitter", {
+        Name = "__RushFx", Texture = Px.tex .. w.tex, Color = w.rainbow and Px.rainbow or ColorSequence.new(w.color),
+        Size = NumberSequence.new(w.size), Squash = NumberSequence.new(w.squash or 0),
+        Transparency = w.vol and NumberSequence.new({ kp(0, 1), kp(0.25, tr), kp(0.75, tr), kp(1, 1) }) or NumberSequence.new({ kp(0, tr), kp(0.85, tr), kp(1, 1) }),
+        Lifetime = NumberRange.new(w.l * 0.8, w.l), Speed = NumberRange.new(w.v0, w.v1), Acceleration = w.acc,
+        EmissionDirection = w.up and Enum.NormalId.Top or Enum.NormalId.Bottom, SpreadAngle = w.vol and Vector2.new(180, 180) or Vector2.new(6, 6),
+        Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+        Rotation = w.squash and NumberRange.new(0) or NumberRange.new(0, 360), RotSpeed = NumberRange.new(-(w.rot or 0), w.rot or 0),
+        Orientation = w.squash and Enum.ParticleOrientation.FacingCameraWorldUp or Enum.ParticleOrientation.FacingCamera,
+        LightEmission = w.le, LightInfluence = 0, Rate = w.rate * Px.wxAmt / 100,
+    }, part)
+    Px.wxPart, Px.wxY, Px.wxRoof, Px.roofT = part, w.y, not (w.vol or w.up), 0
+end
+function Px.step(now)
+    local part = Px.wxPart; if not part then return end
+    local cam = Workspace.CurrentCamera; if not cam then return end
+    if part.Parent ~= cam then part.Parent = cam end
+    local pos = cam.CFrame.Position
+    part.CFrame = CFrame.new(pos + Vector3.new(0, Px.wxY, 0))
+    if Px.wxRoof and now - Px.roofT > 0.3 then
+        Px.roofT = now
+        local rp = RaycastParams.new()
+        rp.FilterType, rp.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { cam, LP.Character }
+        Px.wxEm.Enabled = Workspace:Raycast(pos, Vector3.new(0, 60, 0), rp) == nil
+    end
+end
+
+-- Terrain sits at the origin, so an attachment's Position there is a world position
+function Px.burst(pos, st, color, n, scale)
+    local a = S.mk("Attachment", { Name = "__RushFx", Position = pos }, Workspace.Terrain)
+    Px.emitter(st, color, a, scale, 0, false):Emit(n)
+    task.delay(st.l1 + 0.3, a.Destroy, a)
+end
+function Px.ring(pos, color, tex, size, flat)
+    local a = S.mk("Attachment", { Name = "__RushFx", Position = pos }, Workspace.Terrain)
+    S.mk("ParticleEmitter", {
+        Name = "__RushFx", Texture = tex, Color = ColorSequence.new(color), Size = NumberSequence.new(1, size), Transparency = NumberSequence.new(0, 1),
+        Lifetime = NumberRange.new(0.6), Speed = NumberRange.new(0.01), Brightness = 4, LightEmission = 1, LightInfluence = 0, Rate = 0, Enabled = false,
+        Orientation = flat and Enum.ParticleOrientation.VelocityPerpendicular or Enum.ParticleOrientation.FacingCamera,
+    }, a):Emit(3)
+    task.delay(1, a.Destroy, a)
+end
+function Px.bolt(pos, color)
+    local cam = Workspace.CurrentCamera; if not cam then return end
+    local top = pos + Vector3.new(math.random(-6, 6), 70, math.random(-6, 6))
+    local prev, segs = top, {}
+    for i = 1, 9 do
+        local nxt = top:Lerp(pos, i / 9)
+        if i < 9 then nxt += Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 7 end
+        table.insert(segs, S.mk("Part", {
+            Name = "__RushFx", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+            Material = Enum.Material.Neon, Color = color:Lerp(Color3.new(1, 1, 1), 0.6),
+            Size = Vector3.new(0.4, 0.4, (nxt - prev).Magnitude), CFrame = CFrame.lookAt((prev + nxt) / 2, nxt),
+        }, cam))
+        prev = nxt
+    end
+    S.mk("PointLight", { Color = color, Brightness = 8, Range = 34, Shadows = false }, segs[9])
+    for _, seg in ipairs(segs) do
+        svc("TweenService"):Create(seg, TweenInfo.new(0.28), { Transparency = 1 }):Play()
+        task.delay(0.3, seg.Destroy, seg)
+    end
+end
+Px.killOrder = { "None", "Burst", "Flames", "Shockwave", "Lightning", "Explosion", "Confetti", "Vortex" }
+function Px.killAt(pos)
+    local k, c = Px.killFx, Px.fxColor
+    if k == "Burst" then
+        Px.burst(pos, Px.styles.Sparks, c, 70, 6); Px.ring(pos, c, "rbxasset://textures/glow.png", 16)
+    elseif k == "Flames" then
+        Px.burst(pos, Px.styles.Flame, c, 45, 7); Px.burst(pos, Px.styles.Embers, c, 30, 7)
+    elseif k == "Shockwave" then
+        Px.ring(pos - Vector3.new(0, 2.6, 0), c, Px.tex .. "explosion01_shockwave_main.dds", 30, true); Px.burst(pos, Px.styles.Embers, c, 30, 6)
+    elseif k == "Lightning" then
+        Px.bolt(pos, c); Px.burst(pos, Px.styles.Sparks, c, 40, 5)
+    elseif k == "Explosion" then
+        S.mk("Explosion", { BlastPressure = 0, BlastRadius = 0, DestroyJointRadiusPercent = 0, ExplosionType = Enum.ExplosionType.NoCraters, Position = pos }, Workspace)
+    elseif k == "Confetti" then
+        Px.burst(pos + Vector3.new(0, 1, 0), Px.styles.Confetti, c, 90, 1)
+    elseif k == "Vortex" then
+        Px.ring(pos, c, Px.tex .. "forcefield_vortex_main.dds", 14); Px.burst(pos, Px.styles.Stars, c, 30, 6)
+    end
+end
+Px.spree = { [3] = "KILLING SPREE", [5] = "RAMPAGE", [7] = "DOMINATING", [10] = "UNSTOPPABLE", [15] = "GODLIKE" }
+function Px.screen(streak)
+    local TS = svc("TweenService")
+    if Px.pulse then
+        if not Px.pulseFx or not Px.pulseFx.Parent then Px.pulseFx = S.mk("ColorCorrectionEffect", { Name = "__Rush_Pulse" }, Lighting) end
+        Px.pulseFx.Saturation, Px.pulseFx.Contrast, Px.pulseFx.Brightness = 0.55, 0.22, 0.07
+        TS:Create(Px.pulseFx, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Saturation = 0, Contrast = 0, Brightness = 0 }):Play()
+    end
+    local l, sc, st = Px.bannerLbl, Px.bannerScale, Px.bannerStroke
+    if not Px.banner or not l then return end
+    Px.bannerN = (Px.bannerN or 0) + 1
+    local n = Px.bannerN
+    l.Text = Px.spree[streak] or (streak > 1 and ("KILL  x" .. streak) or "KILL")
+    l.TextColor3 = Px.spree[streak] and T.cur.accent or Color3.new(1, 1, 1)
+    l.TextTransparency, st.Transparency, sc.Scale = 1, 1, 1.9
+    TS:Create(sc, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+    TS:Create(l, TweenInfo.new(0.12), { TextTransparency = 0 }):Play()
+    TS:Create(st, TweenInfo.new(0.12), { Transparency = 0.2 }):Play()
+    task.delay(1.4, function()
+        if Px.bannerN ~= n or not S.alive then return end
+        S.id()
+        TS:Create(l, TweenInfo.new(0.35), { TextTransparency = 1 }):Play()
+        TS:Create(st, TweenInfo.new(0.35), { Transparency = 1 }):Play()
+        TS:Create(sc, TweenInfo.new(0.35), { Scale = 0.85 }):Play()
+    end)
+end
+function Px.onKill(userId, streak)
+    Anim.killT = os.clock()
+    if Px.killFx ~= "None" and type(userId) == "number" then
+        local pl = Players:GetPlayerByUserId(userId)
+        local ch = pl and pl.Character
+        local hrp = ch and (ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart)
+        if hrp then Px.killAt(hrp.Position) end
+    end
+    Px.screen(streak)
+end
+function Px.test()
+    local cam = Workspace.CurrentCamera; if not cam then return end
+    Anim.killT = os.clock()
+    Px.killAt(cam.CFrame.Position + cam.CFrame.LookVector * 16)
+    Px.screen(3)
+end
+
+-- returns an offset for the camera bone, plus a rotation that has to turn around the gun instead of the camera
+function Anim.step(dt)
+    local now = os.clock()
+    local busy = Anim.sway > 0 or Anim.bob > 0 or Anim.tilt > 0 or Anim.breathe or Anim.land or Anim.inspect or Anim.insp > 0.002
+        or (Anim.flourish ~= "None" and now - Anim.killT < 0.6) or (Anim.equip ~= "None" and now - Anim.equipT < 0.5)
+    local cam = Workspace.CurrentCamera
+    if not busy or not cam then Anim.last = nil; return nil, nil end
+    dt = math.clamp(dt or 0.016, 0.002, 0.1)
+    local k = math.clamp(dt * 12, 0, 1)
+    local ch = LP.Character
+    local hrp, hum = ch and ch:FindFirstChild("HumanoidRootPart"), ch and ch:FindFirstChildOfClass("Humanoid")
+    local wv = hrp and hrp.AssemblyLinearVelocity or Vector3.zero
+    local ground = hum ~= nil and hum.FloorMaterial ~= Enum.Material.Air
+    local hs = Vector3.new(wv.X, 0, wv.Z).Magnitude
+
+    local rx, ry = 0, 0
+    if Anim.last then rx, ry = Anim.last:ToObjectSpace(cam.CFrame):ToOrientation() end
+    Anim.last = cam.CFrame
+    local sw = Anim.sway / 100
+    Anim.sx += (math.clamp(-rx / dt * 0.012, -0.14, 0.14) * sw - Anim.sx) * k
+    Anim.sy += (math.clamp(-ry / dt * 0.012, -0.14, 0.14) * sw - Anim.sy) * k
+    Anim.roll += (math.clamp(-cam.CFrame.RightVector:Dot(wv) / 16, -1, 1) * 0.12 * Anim.tilt / 100 - Anim.roll) * k
+
+    Anim.mv += ((ground and math.clamp(hs / 16, 0, 1.4) or 0) - Anim.mv) * k
+    Anim.phase += dt * (5 + hs * 0.4)
+    local bob = Anim.bob / 100 * Anim.mv
+    local x, y, pitch = math.cos(Anim.phase) * 0.03 * bob, -math.abs(math.sin(Anim.phase)) * 0.04 * bob, 0
+    if Anim.breathe then
+        y += math.sin(now * 1.7) * 0.012
+        pitch = math.sin(now * 1.7 + 1.2) * 0.008
+    end
+    if Anim.land then
+        if Anim.air and ground then Anim.dipV -= math.clamp(-Anim.vy * 0.035, 0, 2.2) end
+        Anim.air, Anim.vy = not ground, wv.Y
+        Anim.dipV += (-90 * Anim.dip - 11 * Anim.dipV) * dt
+        Anim.dip += Anim.dipV * dt
+        y += Anim.dip + (ground and 0 or math.clamp(wv.Y * 0.0015, -0.05, 0.05))
+        pitch += Anim.dip * 0.5
+    end
+    local off, spin = CFrame.new(x, y, 0) * CFrame.Angles(Anim.sx + pitch, Anim.sy, Anim.roll), nil
+
+    Anim.insp += ((Anim.inspect and 1 or 0) - Anim.insp) * math.clamp(dt * 7, 0, 1)
+    if Anim.insp > 0.002 then
+        local e = Anim.insp * Anim.insp * (3 - 2 * Anim.insp)
+        off = off * CFrame.new(-0.32 * e, 0.1 * e, 0.12 * e)
+        spin = CFrame.Angles(math.rad(14) * e, (math.rad(58) + math.sin(now * 1.3) * 0.2) * e, math.rad(-16) * e)
+    end
+    local kp = (now - Anim.killT) / 0.55
+    if kp < 1 and Anim.flourish ~= "None" then
+        local e, f = kp * kp * (3 - 2 * kp), Anim.flourish
+        local r = (f == "Roll" and CFrame.Angles(0, 0, -math.pi * 2 * e)) or (f == "Flip" and CFrame.Angles(-math.pi * 2 * e, 0, 0)) or (f == "Spin" and CFrame.Angles(0, math.pi * 2 * e, 0))
+        if r then
+            spin = (spin or CFrame.identity) * r
+        else
+            local s = math.sin(math.pi * kp)
+            off = off * CFrame.new(0, 0, 0.18 * s) * CFrame.Angles(math.rad(14) * s, 0, 0)
+        end
+    end
+    local ep = (now - Anim.equipT) / 0.42
+    if ep < 1 and Anim.equip ~= "None" then
+        local e, q = (1 - ep) ^ 3, Anim.equip
+        if q == "Raise" then off = off * CFrame.new(0, -0.9 * e, 0.15 * e) * CFrame.Angles(math.rad(-35) * e, 0, 0)
+        elseif q == "Drop" then off = off * CFrame.new(0, 0.9 * e, 0)
+        elseif q == "Slide" then off = off * CFrame.new(1.1 * e, -0.15 * e, 0) * CFrame.Angles(0, 0, math.rad(-20) * e)
+        else off = off * CFrame.new(0, -0.5 * e, 0); spin = (spin or CFrame.identity) * CFrame.Angles(0, 0, math.pi * 2 * e) end
+    end
+    return off, spin
 end
 
 local KB = { list = {}, byId = {}, refresh = function() end }
@@ -892,6 +1327,7 @@ do
                 Fx.deaths += 1; Fx.streak = 0
             elseif killer == LP.UserId then
                 Fx.kills += 1; Fx.streak += 1
+                Px.onKill(victim, Fx.streak)
                 if Fx.killNote then notify("kill " .. Fx.kills .. (Fx.streak > 1 and ("  streak " .. Fx.streak) or ""), true) end
                 if Fx.killFlash then
                     flash.BackgroundColor3, flash.BackgroundTransparency = T.cur.accent, 0.7
@@ -903,7 +1339,24 @@ do
             Fx.saveStats(); Fx.paintHud()
         end))
     end
+    local he = rem and rem:FindFirstChild("HitEffect")
+    if he and he:IsA("RemoteEvent") then
+        S.track(he.OnClientEvent:Connect(function(char, _, head)
+            S.id()
+            if not Px.hitOn or typeof(char) ~= "Instance" then return end
+            local p = (char:IsA("BasePart") and char) or char:FindFirstChild(head == true and "Head" or "HumanoidRootPart") or (char:IsA("Model") and char.PrimaryPart)
+            if p and p:IsA("BasePart") then Px.burst(p.Position, Px.styles.Sparks, head == true and Color3.fromRGB(255, 215, 80) or Px.fxColor, head == true and 26 or 12, 2.4) end
+        end))
+    end
 end
+
+Gfx.vigImg = S.mk("ImageLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 0 }, gui)
+Gfx.grainImg = S.mk("ImageLabel", { Size = UDim2.new(1, 128, 1, 128), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(128, 128), Visible = false, ZIndex = 0 }, gui)
+Gfx.barT = S.mk("Frame", { Size = UDim2.new(1, 0, 0, 0), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, ZIndex = 0 }, gui)
+Gfx.barB = S.mk("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 0), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, ZIndex = 0 }, gui)
+Px.bannerLbl = S.mk("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.3), Size = UDim2.fromOffset(700, 60), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextSize = 42, TextTransparency = 1, Text = "", ZIndex = 30 }, gui)
+Px.bannerStroke = S.mk("UIStroke", { Thickness = 2.5, Color = Color3.new(0, 0, 0), Transparency = 1 }, Px.bannerLbl)
+Px.bannerScale = S.mk("UIScale", { Scale = 1 }, Px.bannerLbl)
 
 local kbWin = S.mk("Frame", { Position = UDim2.new(0, 12, 0.42, 0), Size = UDim2.fromOffset(195, 22), AutomaticSize = Enum.AutomaticSize.XY, BorderSizePixel = 0, ZIndex = 45 }, gui)
 local kbStroke = S.border(kbWin, T.cur.accent)
@@ -1016,6 +1469,10 @@ end)
 local function setOpen(st)
     S.open = st; closePopup(); S.id()
     outer.Visible = st
+    if st then
+        winScale.Scale = T.scale * 0.93
+        svc("TweenService"):Create(winScale, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = T.scale }):Play()
+    end
     blurFx.Enabled = st and T.blur; blurFx.Size = (st and T.blur) and 10 or 0
     KB.refresh()
 end
@@ -1032,8 +1489,8 @@ local function selectTab(name)
         d.st.Color = T.cur.outline
     end
 end
-for _, tn in ipairs({ "skins", "visuals", "crosshair", "game", "misc", "settings" }) do
-    local b = S.mk("TextButton", { Size = UDim2.fromOffset(74, 24), Font = Enum.Font.Code, TextSize = 12, Text = tn, TextStrokeTransparency = 0.2, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 3 }, tabStrip)
+for _, tn in ipairs({ "skins", "visuals", "crosshair", "game", "fx", "misc", "settings" }) do
+    local b = S.mk("TextButton", { Size = UDim2.fromOffset(70, 24), Font = Enum.Font.Code, TextSize = 12, Text = tn, TextStrokeTransparency = 0.2, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 3 }, tabStrip)
     local st = S.border(b, T.cur.outline, 3)
     local cov = S.mk("Frame", { Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 2), BorderSizePixel = 0, Visible = false, ZIndex = 5 }, b)
     tabBtns[tn] = { btn = b, st = st, cover = cov }
@@ -1682,6 +2139,7 @@ do
     modUI.lightPreset = UI.dropdown(aBox, "Lighting preset", LIGHT_ORDER, "Default", function(v) M.lightPreset = v; if M.lightOn then M.applyLight() end end)
     modUI.clock = UI.slider(aBox, "Time of Day", 0, 24, 0.5, M.clockTime, "h", function(v) M.clockTime = v; if M.lightOn then Lighting.ClockTime = v end end)
     opt("noFog", UI.toggle(aBox, "No Fog", false, function(v) M.applyNoFog(v) end, { id = "nofog", name = "no fog", mode = "Toggle" }))
+    opt("dayCycle", UI.slider(aBox, "Time Flow", 0, 24, 1, 0, " h/min", function(v) M.cycle = v end))
 
     local gBox = UI.box(L, "Color Grading")
     opt("gradeOn", UI.toggle(gBox, "Enable Grading", false, function(v) M.gradeOn = v; M.applyGrade() end, { id = "grade", name = "grading", mode = "Toggle" }))
@@ -1695,6 +2153,23 @@ do
     opt("noFx", UI.toggle(pBox, "No Bloom / SunRays / DoF", false, function(v) M.applyNoFx(v) end))
     modUI.fpsCap = UI.slider(pBox, "FPS Cap", 60, 500, 10, M.fpsCap, "", function(v) M.fpsCap = v; if type(setfpscap) == "function" then pcall(setfpscap, v) end end)
     UI.label(pBox, "skips viewmodels & characters", true)
+
+    local xBox = UI.box(Rt, "Graphics")
+    opt("gfxOn", UI.toggle(xBox, "Enhanced Graphics", false, function(v) Gfx.on = v; Gfx.apply() end, { id = "gfx", name = "graphics", mode = "Toggle" }))
+    UI.dropdown(xBox, "Look", Gfx.order, nil, function(v)
+        local look = Gfx.looks[v]; if not look then return end
+        for id, val in pairs(look) do if OPT[id] then OPT[id].apply(val) end end
+        if look.light then
+            M.lightPreset, M.lightOn = look.light, true
+            modUI.lightPreset.set(look.light); modUI.lightOn.set(true); M.applyLight()
+        end
+        OPT.gfxOn.apply(true)
+    end)
+    for _, s in ipairs({ { "gfxBloom", "Bloom", "bloom" }, { "gfxRays", "Sun Rays", "rays" }, { "gfxHaze", "Haze", "haze" }, { "gfxClouds", "Clouds", "clouds" }, { "gfxDof", "Depth of Field", "dof" }, { "gfxMblur", "Motion Blur", "mblur" }, { "gfxVig", "Vignette", "vig" }, { "gfxGrain", "Film Grain", "grain" } }) do
+        opt(s[1], UI.slider(xBox, s[2], 0, 100, 5, Gfx[s[3]], "%", function(v) Gfx[s[3]] = v; Gfx.apply() end))
+    end
+    opt("gfxBars", UI.toggle(xBox, "Cinematic Bars", false, function(v) Gfx.bars = v; Gfx.apply() end))
+    opt("gfxFuture", UI.toggle(xBox, "Future Lighting", false, function(v) Gfx.future = v; Gfx.apply() end))
 
     local cBox = UI.box(Rt, "Camera")
     modUI.fovOn = UI.toggle(cBox, "Custom FOV", false, function(v)
@@ -1794,6 +2269,45 @@ do
     opt("killNote", UI.toggle(hBox, "Kill Notifications", false, function(v) Fx.killNote = v end))
     opt("killFlash", UI.toggle(hBox, "Kill Flash", false, function(v) Fx.killFlash = v end))
     UI.btn(hBox, "Reset Stats", function() Fx.kills, Fx.deaths, Fx.streak = 0, 0, 0; Fx.saveStats(); Fx.paintHud() end)
+end
+
+do
+    local L, Rt = UI.cols(pages.fx)
+    local wBox = UI.box(L, "Weapon Effects")
+    opt("auraOn", UI.toggle(wBox, "Weapon Particles", false, function(v) Px.auraOn = v; R.liveExtras() end, { id = "aura", name = "weapon particles", mode = "Toggle" }))
+    opt("auraStyle", UI.dropdown(wBox, "Style", Px.styleOrder, Px.auraStyle, function(v) Px.auraStyle = v; R.liveExtras() end))
+    UI.optColor("auraColor", wBox, "Particle Color", function() return Px.auraColor end, function(c) Px.auraColor = c; R.liveExtras() end)
+    opt("auraAmt", UI.slider(wBox, "Amount", 20, 300, 10, Px.auraAmt, "%", function(v) Px.auraAmt = v; R.liveExtras() end))
+    opt("glowOn", UI.toggle(wBox, "Weapon Light", false, function(v) Px.glowOn = v; R.liveExtras() end))
+    UI.optColor("glowColor", wBox, "Light Color", function() return Px.glowColor end, function(c) Px.glowColor = c; R.liveExtras() end)
+    opt("outOn", UI.toggle(wBox, "Weapon Outline", false, function(v) Px.outOn = v; R.liveExtras() end))
+    UI.optColor("outColor", wBox, "Outline Color", function() return Px.outColor end, function(c) Px.outColor = c; R.liveExtras() end)
+    opt("outFill", UI.slider(wBox, "Outline Fill", 0, 100, 5, Px.outFill, "%", function(v) Px.outFill = v; R.liveExtras() end))
+
+    local xBox = UI.box(L, "Weather")
+    opt("wx", UI.dropdown(xBox, "Weather", Px.wxOrder, "None", function(v) Px.setWeather(v) end))
+    opt("wxAmt", UI.slider(xBox, "Amount", 10, 300, 10, Px.wxAmt, "%", function(v) Px.wxAmt = v; Px.setWeather(Px.wx) end))
+    UI.label(xBox, "snow, rain and confetti pause under a roof", true)
+
+    local kBox = UI.box(Rt, "Hit & Kill")
+    opt("hitFx", UI.toggle(kBox, "Hit Sparks", false, function(v) Px.hitOn = v end))
+    opt("killFx", UI.dropdown(kBox, "Kill Effect", Px.killOrder, "None", function(v) Px.killFx = v end))
+    UI.optColor("fxColor", kBox, "Effect Color", function() return Px.fxColor end, function(c) Px.fxColor = c end)
+    opt("killPulse", UI.toggle(kBox, "Kill Screen Pulse", false, function(v) Px.pulse = v end))
+    opt("killBanner", UI.toggle(kBox, "Kill Banner", false, function(v) Px.banner = v end))
+    UI.btn(kBox, "Test Kill Effects", function() Px.test() end)
+
+    local aBox = UI.box(Rt, "Viewmodel Animation")
+    opt("anSway", UI.slider(aBox, "Sway", 0, 100, 5, 0, "%", function(v) Anim.sway = v end))
+    opt("anBob", UI.slider(aBox, "Walk Bob", 0, 100, 5, 0, "%", function(v) Anim.bob = v end))
+    opt("anTilt", UI.slider(aBox, "Strafe Tilt", 0, 100, 5, 0, "%", function(v) Anim.tilt = v end))
+    opt("anBreathe", UI.toggle(aBox, "Idle Breathing", false, function(v) Anim.breathe = v end))
+    opt("anLand", UI.toggle(aBox, "Landing Kick", false, function(v) Anim.land = v end))
+    UI.toggle(aBox, "Inspect Weapon", false, function(v) Anim.inspect = v end, { id = "inspect", name = "inspect", mode = "Hold" })
+    opt("anFlourish", UI.dropdown(aBox, "Kill Flourish", { "None", "Roll", "Flip", "Spin", "Kick" }, "None", function(v) Anim.flourish = v end))
+    opt("anEquip", UI.dropdown(aBox, "Equip Animation", { "None", "Raise", "Drop", "Slide", "Spin" }, "None", function(v) Anim.equip = v end))
+    UI.btnPair(aBox, "Play Flourish", function() Anim.killT = os.clock() end, "Play Equip", function() Anim.equipT = os.clock() end)
+    UI.label(aBox, "bind a key to Inspect and hold it. animations fade out while aiming", true)
 end
 
 do
@@ -2080,13 +2594,27 @@ S.track(UIS.InputEnded:Connect(function(inp)
     end
 end))
 
-S.bind("Rush_VM", Enum.RenderPriority.Camera.Value + 2, function()
-    if not M.vmOn or (M.vmX == 0 and M.vmY == 0 and M.vmZ == 0 and M.vmRoll == 0) or not R.mods.VC then return end
+S.bind("Rush_VM", Enum.RenderPriority.Camera.Value + 2, function(dt)
+    local off, spin = Anim.step(dt)
+    local vm = M.vmOn and not (M.vmX == 0 and M.vmY == 0 and M.vmZ == 0 and M.vmRoll == 0)
+    if not (vm or off) or not R.mods.VC then return end
     local okR, rig = S.safe(R.mods.VC.rigInView)
     local okC, cb = S.safe(R.mods.VC.getCameraBone)
     if okR and rig and okC and cb and cb.Parent then
-        local b = 1 - math.clamp((R.mods.GM and R.mods.GM.adsRaiseAlpha) or 0, 0, 1)
-        if b > 0.001 then cb.CFrame = cb.CFrame * CFrame.new(M.vmX * b, M.vmY * b, M.vmZ * b) * CFrame.Angles(0, 0, math.rad(M.vmRoll * b)) end
+        local b = 1 - math.clamp(tonumber(R.mods.GM and R.mods.GM.adsRaiseAlpha) or 0, 0, 1)
+        if b > 0.001 then
+            local cf = cb.CFrame
+            if vm then cf = cf * CFrame.new(M.vmX * b, M.vmY * b, M.vmZ * b) * CFrame.Angles(0, 0, math.rad(M.vmRoll * b)) end
+            if off then
+                local body = spin and Anim.gun and Px.body(Anim.gun)
+                if body then
+                    local pv = CFrame.new(cb.CFrame:PointToObjectSpace(body.Position))
+                    off = off * pv * spin * pv:Inverse()
+                end
+                cf = cf * CFrame.identity:Lerp(off, b)
+            end
+            cb.CFrame = cf
+        end
     end
 end)
 S.bind("Rush_FOV", Enum.RenderPriority.Camera.Value + 5, function(dt)
@@ -2139,6 +2667,8 @@ S.track(RunService.RenderStepped:Connect(function(dt)
         end
     end
     if Fx.hudSpeed and now - hudT > 0.1 then hudT = now; Fx.paintHud() end
+    if M.lightOn and M.cycle > 0 then Lighting.ClockTime = (Lighting.ClockTime + dt * M.cycle / 60) % 24 end
+    Gfx.step(dt); Px.step(now)
     fpsN += 1
     if T.watermark and now - fpsT >= 0.5 then
         local ping = 0; pcall(function() ping = math.round(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
@@ -2160,6 +2690,11 @@ env.__RUSH_CLEANUP = function()
     M.lightOn = false; M.applyLight()
     M.gradeOn = false; M.applyGrade(); M.applyNoFog(false); M.applyNoFx(false); M.antiAfk(false)
     Stud.on, Stud.arms, Arms.on = false, false, false
+    Px.auraOn, Px.glowOn, Px.outOn = false, false, false
+    Px.setWeather("None")
+    if Px.pulseFx then Px.pulseFx:Destroy() end
+    Gfx.on = false; Gfx.apply()
+    for _, img in ipairs(Gfx.imgs) do pcall(img.Destroy, img) end
     R.liveExtras(); Stud.setWorld(false)
     if Stud.img then pcall(function() Stud.img:Destroy() end) end
     Fx.pick, Fx.vol = { hit = "Default", headshot = "Default", kill = "Default" }, 100
