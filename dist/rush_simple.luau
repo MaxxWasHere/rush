@@ -19,7 +19,7 @@ local Players, RS, RunService, UIS, Lighting, Http, Stats, Workspace =
     svc("Lighting"), svc("HttpService"), svc("Stats"), svc("Workspace")
 local LP = Players.LocalPlayer
 
-local VERSION = "2.0"
+local VERSION = "3.0"
 local LOADER = [[if not game:IsLoaded() then game.Loaded:Wait() end
 local g = (getgenv and getgenv()) or _G
 if g.__RUSH_AUTO or game.GameId ~= 9938400315 then return end
@@ -254,11 +254,27 @@ local CUSTOM_WRAPS = {
     { id = "cw_frost",   name = "Frost",           c1 = Color3.fromRGB(210, 236, 250),c2 = Color3.fromRGB(120, 170, 210), c3 = Color3.fromRGB(255, 255, 255), mat = Enum.Material.Ice,           ref = 0.25 },
     { id = "cw_pearl",   name = "Pearl White",     c1 = Color3.fromRGB(244, 244, 248),c2 = Color3.fromRGB(200, 204, 214), c3 = Color3.fromRGB(255, 255, 255), mat = Enum.Material.SmoothPlastic, ref = 0.35 },
     { id = "cw_matte",   name = "Matte Black",     c1 = Color3.fromRGB(16, 16, 18),   c2 = Color3.fromRGB(28, 28, 32),    c3 = Color3.fromRGB(60, 60, 66),    mat = Enum.Material.Plastic,       ref = 0.0 },
+    { id = "cw_studded", name = "Studded Metal",   c1 = Color3.fromRGB(170, 176, 186),c2 = Color3.fromRGB(70, 74, 84),    c3 = Color3.fromRGB(235, 200, 90),  mat = Enum.Material.Metal,         ref = 0.1,  variant = "Toon Studded Metal" },
+    { id = "cw_camo",    name = "Camo",            c1 = Color3.fromRGB(128, 148, 96), c2 = Color3.fromRGB(64, 74, 52),    c3 = Color3.fromRGB(204, 192, 124), mat = Enum.Material.Plastic,       ref = 0.0,  variant = "Toon Camo" },
+    { id = "cw_hazard",  name = "Hazard Stripes",  c1 = Color3.fromRGB(245, 200, 40), c2 = Color3.fromRGB(32, 32, 36),    c3 = Color3.fromRGB(255, 255, 255), mat = Enum.Material.Plastic,       ref = 0.0,  variant = "Toon Hazard Stripes" },
+    { id = "cw_candy",   name = "Candy Stripes",   c1 = Color3.fromRGB(255, 96, 128), c2 = Color3.fromRGB(250, 240, 244), c3 = Color3.fromRGB(255, 255, 255), mat = Enum.Material.Plastic,       ref = 0.05, variant = "Toon Candy Stripes" },
+    { id = "cw_stars",   name = "Stars",           c1 = Color3.fromRGB(64, 84, 204),  c2 = Color3.fromRGB(22, 26, 64),    c3 = Color3.fromRGB(255, 220, 90),  mat = Enum.Material.Plastic,       ref = 0.05, variant = "Toon Stars" },
+    { id = "cw_halftone",name = "Halftone",        c1 = Color3.fromRGB(240, 240, 240),c2 = Color3.fromRGB(32, 32, 32),    c3 = Color3.fromRGB(255, 80, 80),   mat = Enum.Material.Plastic,       ref = 0.0,  variant = "Toon Halftone" },
+    { id = "cw_lava",    name = "Lava",            c1 = Color3.fromRGB(255, 124, 44), c2 = Color3.fromRGB(44, 22, 18),    c3 = Color3.fromRGB(255, 210, 90),  mat = Enum.Material.CrackedLava,   ref = 0.0,  variant = "Toon Lava" },
+    { id = "cw_circuit", name = "Glow Circuit",    c1 = Color3.fromRGB(44, 220, 255), c2 = Color3.fromRGB(16, 22, 32),    c3 = Color3.fromRGB(255, 255, 255), mat = Enum.Material.Plastic,       ref = 0.0,  variant = "Glow Circuit" },
 }
 local CW_BY_ID = {}; for _, cw in ipairs(CUSTOM_WRAPS) do CW_BY_ID[cw.id] = cw end
 
 local WRAP_MATS = { "SmoothPlastic", "Plastic", "Metal", "Neon", "Glass", "ForceField", "Foil", "DiamondPlate", "Ice", "Marble", "Granite", "CorrodedMetal", "Wood", "Fabric" }
 local WRAP_ANIMS = { rgb = "RGB", wave = "Wave", pulse = "Pulse", shift = "Shift" }
+local VAR_BASE, VAR_NAMES = {}, {}
+pcall(function()
+    for _, v in ipairs(svc("MaterialService"):GetChildren()) do
+        if v:IsA("MaterialVariant") then VAR_BASE[v.Name] = v.BaseMaterial; table.insert(VAR_NAMES, v.Name) end
+    end
+end)
+table.sort(VAR_NAMES, function(a, b) return a:lower() < b:lower() end)
+table.insert(VAR_NAMES, 1, "None")
 local function wrapFromData(id, name, d)
     local okM, mat = pcall(function() return Enum.Material[d.mat] end)
     return {
@@ -266,10 +282,11 @@ local function wrapFromData(id, name, d)
         c1 = S.arrToC(d.c1, Color3.fromRGB(200, 200, 205)), c2 = S.arrToC(d.c2, Color3.fromRGB(48, 50, 58)), c3 = S.arrToC(d.c3, Color3.fromRGB(59, 125, 216)),
         mat = (okM and mat) or Enum.Material.SmoothPlastic, ref = math.clamp(tonumber(d.ref) or 0.1, 0, 1),
         anim = WRAP_ANIMS[d.anim] and d.anim or nil, speed = math.clamp(tonumber(d.speed) or 1, 0.25, 4),
+        variant = (type(d.variant) == "string" and VAR_BASE[d.variant]) and d.variant or nil,
     }
 end
 local function wrapToData(cw)
-    return { c1 = S.cToArr(cw.c1), c2 = S.cToArr(cw.c2), c3 = S.cToArr(cw.c3), mat = cw.mat.Name, ref = cw.ref, anim = cw.anim or "none", speed = cw.speed or 1 }
+    return { c1 = S.cToArr(cw.c1), c2 = S.cToArr(cw.c2), c3 = S.cToArr(cw.c3), mat = cw.mat.Name, ref = cw.ref, anim = cw.anim or "none", speed = cw.speed or 1, variant = cw.variant }
 end
 local EDITOR = wrapFromData("cw_editor", "Editor", {})
 CW_BY_ID.cw_editor = EDITOR
@@ -436,6 +453,7 @@ function R.paintCustom(m, cw, tNow)
     if not m or not cw then return end
     local c1, c2, c3 = cw.c1, cw.c2, cw.c3
     local t, wave, n = tNow * (cw.speed or 1), cw.anim == "wave", 0
+    local vb = cw.variant and VAR_BASE[cw.variant]
     if cw.anim == "rgb" or wave then
         local h = (t * 0.22) % 1
         c1, c2, c3 = Color3.fromHSV(h, 0.78, 0.95), Color3.fromHSV((h + 0.33) % 1, 0.72, 0.55), Color3.fromHSV((h + 0.66) % 1, 0.5, 1)
@@ -459,9 +477,9 @@ function R.paintCustom(m, cw, tNow)
             pcall(function()
                 if p:IsA("MeshPart") then p.TextureID = "" end
                 p.Color = col
-                p.Material = (g == 3 and cw.anim == "pulse") and Enum.Material.Neon or cw.mat
+                p.Material = vb or ((g == 3 and cw.anim == "pulse") and Enum.Material.Neon or cw.mat)
                 p.Reflectance = cw.ref or 0
-                p.MaterialVariant = cw.variant or ""
+                p.MaterialVariant = vb and cw.variant or ""
             end)
         end
     end
@@ -492,17 +510,138 @@ function R.applyLiveCustom(delayToo)
         end)
     end
 end
+local Stud = { img = nil, tex = nil, on = false, arms = false, world = false, size = 0.3, alpha = 100, sets = setmetatable({}, { __mode = "k" }), snap = {} }
+function Stud.image()
+    if Stud.tex ~= nil then return Stud.tex end
+    Stud.tex = false
+    pcall(function()
+        local n, r = 32, 10.5
+        local img = svc("AssetService"):CreateEditableImage({ Size = Vector2.new(n, n) })
+        local buf = buffer.create(n * n * 4)
+        for y = 0, n - 1 do
+            for x = 0, n - 1 do
+                local dx, dy = x + 0.5 - n / 2, y + 0.5 - n / 2
+                local d = math.sqrt(dx * dx + dy * dy)
+                local edge = math.clamp(r + 0.5 - d, 0, 1)
+                local lit = (-dx - dy) / (d + 1e-6) / math.sqrt(2)
+                local rim = math.clamp((d - (r - 3.2)) / 3.2, 0, 1)
+                local v, a = 255, rim * lit * 0.85 + (1 - rim) * 0.1
+                if lit < 0 then v, a = 0, rim * -lit * 0.75 end
+                buffer.writeu32(buf, (y * n + x) * 4, v + v * 256 + v * 65536 + math.floor(255 * a * edge) * 16777216)
+            end
+        end
+        img:WritePixelsBuffer(Vector2.zero, Vector2.new(n, n), buf)
+        Stud.img, Stud.tex = img, Content.fromObject(img)
+    end)
+    S.id()
+    return Stud.tex
+end
+function Stud.strip(p)
+    local set = Stud.sets[p]; if not set then return end
+    for _, t in ipairs(set) do t:Destroy() end
+    Stud.sets[p] = nil
+end
+function Stud.dress(p)
+    local img = Stud.image(); if not img then return end
+    local set = Stud.sets[p]
+    if not set or not set[1] or set[1].Parent ~= p then
+        set = {}
+        for _, face in ipairs(Enum.NormalId:GetEnumItems()) do
+            table.insert(set, S.mk("Texture", { Name = "__RushStud", Face = face, TextureContent = img }, p))
+        end
+        Stud.sets[p] = set
+    end
+    for _, t in ipairs(set) do t.StudsPerTileU, t.StudsPerTileV, t.Transparency = Stud.size, Stud.size, 1 - Stud.alpha / 100 end
+end
+function Stud.model(m, on)
+    for _, p in ipairs(m:GetDescendants()) do
+        if p:IsA("BasePart") then
+            if on and paintable(p) then Stud.dress(p) else Stud.strip(p) end
+        end
+    end
+end
+function Stud.worldPart(p)
+    if not p:IsA("BasePart") or p.Transparency > 0.5 or math.max(p.Size.X, p.Size.Y, p.Size.Z) < 3 then return end
+    if Workspace.CurrentCamera and p:IsDescendantOf(Workspace.CurrentCamera) then return end
+    local mdl = p:FindFirstAncestorOfClass("Model")
+    if mdl and mdl:FindFirstChildOfClass("Humanoid") then return end
+    for _, face in ipairs(Enum.NormalId:GetEnumItems()) do
+        table.insert(Stud.snap, S.mk("Texture", { Name = "__RushStud", Face = face, TextureContent = Stud.tex, StudsPerTileU = 1, StudsPerTileV = 1 }, p))
+    end
+end
+function Stud.setWorld(on)
+    Stud.world = on
+    if Stud.wconn then Stud.wconn:Disconnect(); Stud.wconn = nil end
+    for _, t in ipairs(Stud.snap) do t:Destroy() end
+    table.clear(Stud.snap)
+    if on and Stud.image() then
+        for _, p in ipairs(Workspace:GetDescendants()) do Stud.worldPart(p) end
+        Stud.wconn = Workspace.DescendantAdded:Connect(function(p) task.defer(Stud.worldPart, p) end)
+    end
+end
+
+local ARM_NAMES = { RightUpperArm = true, LeftUpperArm = true, SleeveR = true, SleeveL = true }
+local Arms = { on = false, color = Color3.fromRGB(235, 235, 240), mat = "Original", alpha = 0, bare = false, snaps = setmetatable({}, { __mode = "k" }) }
+function Arms.parts()
+    local out, vc = {}, R.mods.VC
+    if not vc then return out end
+    local ok, cb = S.safe(vc.getCameraBone)
+    if ok and typeof(cb) == "Instance" then
+        for _, ch in ipairs(cb:GetChildren()) do
+            if ch:IsA("BasePart") and ARM_NAMES[ch.Name] and not ch:GetAttribute("ArmSkinPiece") then table.insert(out, ch) end
+        end
+    end
+    return out
+end
+function Arms.apply()
+    for _, p in ipairs(Arms.parts()) do
+        local s = Arms.snaps[p]
+        if Arms.on then
+            if not s then
+                s = { c = p.Color, m = p.Material, mv = p.MaterialVariant, t = p.Transparency, d = {} }
+                for _, ch in ipairs(p:GetChildren()) do
+                    if ch:IsA("Decal") and ch.Name ~= "__RushStud" then s.d[ch] = ch.Transparency end
+                end
+                Arms.snaps[p] = s
+            end
+            pcall(function()
+                p.Color = Arms.color
+                if Arms.mat == "Original" then p.Material, p.MaterialVariant = s.m, s.mv
+                else p.Material, p.MaterialVariant = Enum.Material[Arms.mat], "" end
+                p.Transparency = math.max(s.t, Arms.alpha / 100)
+                for d, o in pairs(s.d) do if d.Parent then d.Transparency = Arms.bare and 1 or o end end
+            end)
+        elseif s then
+            pcall(function()
+                p.Color, p.Material, p.MaterialVariant, p.Transparency = s.c, s.m, s.mv, s.t
+                for d, o in pairs(s.d) do if d.Parent then d.Transparency = o end end
+            end)
+            Arms.snaps[p] = nil
+        end
+        if Stud.arms then Stud.dress(p) else Stud.strip(p) end
+    end
+end
+
+function R.liveExtras()
+    local _, g = R.activeGun()
+    if g then Stud.model(g, Stud.on) end
+    Arms.apply()
+end
+function R.refreshLive()
+    R.applyLiveCustom(true); R.liveExtras()
+    task.delay(0.4, function() if S.alive then R.liveExtras() end end)
+end
 if R.mods.VC and type(R.mods.VC.onEquipApplied) == "function" then
-    local ok, unsub = S.safe(R.mods.VC.onEquipApplied, function() S.id(); task.defer(function() R.applyLiveCustom(true); if R.onEquip then pcall(R.onEquip) end end) end)
+    local ok, unsub = S.safe(R.mods.VC.onEquipApplied, function() S.id(); task.defer(function() R.refreshLive(); if R.onEquip then pcall(R.onEquip) end end) end)
     if ok and type(unsub) == "function" then table.insert(S.cleanups, function() S.safe(unsub) end) end
 end
 if R.folders.B and R.folders.B:FindFirstChild("ViewmodelRebuilt") then
-    S.track(R.folders.B.ViewmodelRebuilt.Event:Connect(function() task.defer(function() R.applyLiveCustom(true) end) end))
+    S.track(R.folders.B.ViewmodelRebuilt.Event:Connect(function() task.defer(R.refreshLive) end))
 end
 if Workspace.CurrentCamera then
-    S.track(Workspace.CurrentCamera.ChildAdded:Connect(function(ch) if ch.Name == "Viewmodel" then task.defer(function() R.applyLiveCustom(true) end) end end))
+    S.track(Workspace.CurrentCamera.ChildAdded:Connect(function(ch) if ch.Name == "Viewmodel" then task.defer(R.refreshLive) end end))
 end
-S.track(LP.CharacterAdded:Connect(function() task.delay(0.5, function() if S.alive then R.applyLiveCustom(true) end end) end))
+S.track(LP.CharacterAdded:Connect(function() task.delay(0.5, function() if S.alive then R.refreshLive() end end) end))
 
 local M = {
     origLight = { Brightness = Lighting.Brightness, ClockTime = Lighting.ClockTime, Ambient = Lighting.Ambient, OutdoorAmbient = Lighting.OutdoorAmbient, ExposureCompensation = Lighting.ExposureCompensation, GlobalShadows = Lighting.GlobalShadows },
@@ -671,6 +810,101 @@ local wmLbl = S.mk("TextLabel", { Position = UDim2.fromOffset(8, 1), Size = UDim
 makeDraggable(wm, wm)
 T.on(function(c) wm.BackgroundColor3 = c.bg; wmOut.Color = c.outline; wmTop.BackgroundColor3 = c.accent; wmLbl.TextColor3 = c.text; wm.Visible = T.watermark end)
 
+local Fx = {
+    ui = nil, snd = nil, ids = { Custom = { id = "", volume = 1 } }, names = {}, pick = { hit = "Default", headshot = "Default", kill = "Default" }, vol = 100,
+    tracerOn = false, tracerColor = Color3.fromRGB(255, 70, 70), tracerRgb = false,
+    kills = 0, deaths = 0, streak = 0, hudSpeed = false, hudKD = false, killNote = false, killFlash = false,
+}
+do
+    local mod = RS:FindFirstChild("Modules")
+    local audio, wp = mod and mod:FindFirstChild("Audio"), mod and mod:FindFirstChild("Weapons")
+    Fx.ui = audio and S.req(audio:FindFirstChild("UISounds"))
+    Fx.snd = audio and S.req(audio:FindFirstChild("Sound"))
+    if type(Fx.ui) == "table" then
+        for k, d in pairs(Fx.ui) do
+            if type(k) == "string" and type(d) == "table" and type(d.id) == "string" and d.id ~= "" then
+                Fx.ids[k] = { id = d.id, volume = tonumber(d.volume) or 1 }; table.insert(Fx.names, k)
+            end
+        end
+        table.sort(Fx.names, function(a, b) return a:lower() < b:lower() end)
+    end
+    table.insert(Fx.names, 1, "None"); table.insert(Fx.names, 1, "Default"); table.insert(Fx.names, "Custom")
+
+    local tc = wp and S.req(wp:FindFirstChild("TracerCone"))
+    if type(tc) == "table" and type(tc.colorOf) == "function" then
+        local orig = tc.colorOf
+        tc.colorOf = function(...)
+            if Fx.tracerOn then
+                return ColorSequence.new(Fx.tracerRgb and Color3.fromHSV((os.clock() * 0.4) % 1, 0.9, 1) or Fx.tracerColor)
+            end
+            return orig(...)
+        end
+        table.insert(S.cleanups, function() tc.colorOf = orig end)
+    end
+
+    local ok, d = pcall(Http.JSONDecode, Http, FS.read(FS.root .. "/session.json"))
+    if ok and type(d) == "table" and os.time() - (tonumber(d.t) or 0) < 1800 then
+        Fx.kills, Fx.deaths, Fx.streak = tonumber(d.k) or 0, tonumber(d.d) or 0, tonumber(d.s) or 0
+    end
+end
+function Fx.applySounds()
+    if type(Fx.ui) ~= "table" then return end
+    for slot, pick in pairs(Fx.pick) do
+        local def, o = Fx.ui[slot], Fx.ids[slot]
+        if type(def) == "table" and o then
+            local s = Fx.ids[pick]
+            if not s or s.id == "" then s = o end
+            def.id, def.volume = s.id, (pick == "None") and 0 or s.volume * Fx.vol / 100
+        end
+    end
+end
+function Fx.saveStats()
+    local ok, js = pcall(Http.JSONEncode, Http, { k = Fx.kills, d = Fx.deaths, s = Fx.streak, t = os.time() })
+    if ok then FS.write(FS.root .. "/session.json", js) end
+end
+
+local hud = S.mk("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.62, 0), Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BorderSizePixel = 0, Visible = false, ZIndex = 40 }, gui)
+local hudOut = S.border(hud, T.cur.outline)
+local hudLbl = S.mk("TextLabel", { Position = UDim2.fromOffset(8, 0), Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 12, TextStrokeTransparency = 0.2, Text = "" }, hud)
+local flash = S.mk("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 2 }, gui)
+makeDraggable(hud, hud)
+T.on(function(c) hud.BackgroundColor3 = c.bg; hudOut.Color = c.outline; hudLbl.TextColor3 = c.text end)
+function Fx.paintHud()
+    hud.Visible = Fx.hudSpeed or Fx.hudKD
+    if not hud.Visible then return end
+    local parts = {}
+    if Fx.hudSpeed then
+        local ch = LP.Character; local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        local v = hrp and hrp.AssemblyLinearVelocity or Vector3.zero
+        table.insert(parts, string.format("speed %d", math.round(Vector3.new(v.X, 0, v.Z).Magnitude)))
+    end
+    if Fx.hudKD then
+        table.insert(parts, string.format("K %d  D %d  KD %.2f  streak %d", Fx.kills, Fx.deaths, Fx.kills / math.max(1, Fx.deaths), Fx.streak))
+    end
+    hudLbl.Text = table.concat(parts, "  |  ") .. "  "
+end
+do
+    local rem = RS:FindFirstChild("Remotes"); local ev = rem and rem:FindFirstChild("EliminationFeed")
+    if ev and ev:IsA("RemoteEvent") then
+        S.track(ev.OnClientEvent:Connect(function(killer, victim)
+            S.id()
+            if victim == LP.UserId then
+                Fx.deaths += 1; Fx.streak = 0
+            elseif killer == LP.UserId then
+                Fx.kills += 1; Fx.streak += 1
+                if Fx.killNote then notify("kill " .. Fx.kills .. (Fx.streak > 1 and ("  streak " .. Fx.streak) or ""), true) end
+                if Fx.killFlash then
+                    flash.BackgroundColor3, flash.BackgroundTransparency = T.cur.accent, 0.7
+                    svc("TweenService"):Create(flash, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
+                end
+            else
+                return
+            end
+            Fx.saveStats(); Fx.paintHud()
+        end))
+    end
+end
+
 local kbWin = S.mk("Frame", { Position = UDim2.new(0, 12, 0.42, 0), Size = UDim2.fromOffset(195, 22), AutomaticSize = Enum.AutomaticSize.XY, BorderSizePixel = 0, ZIndex = 45 }, gui)
 local kbStroke = S.border(kbWin, T.cur.accent)
 local kbTop = S.mk("Frame", { Size = UDim2.new(1, 0, 0, 2), BorderSizePixel = 0 }, kbWin)
@@ -798,7 +1032,7 @@ local function selectTab(name)
         d.st.Color = T.cur.outline
     end
 end
-for _, tn in ipairs({ "skins", "visuals", "crosshair", "misc", "settings" }) do
+for _, tn in ipairs({ "skins", "visuals", "crosshair", "game", "misc", "settings" }) do
     local b = S.mk("TextButton", { Size = UDim2.fromOffset(74, 24), Font = Enum.Font.Code, TextSize = 12, Text = tn, TextStrokeTransparency = 0.2, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 3 }, tabStrip)
     local st = S.border(b, T.cur.outline, 3)
     local cov = S.mk("Frame", { Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 2), BorderSizePixel = 0, Visible = false, ZIndex = 5 }, b)
@@ -1226,6 +1460,7 @@ do
         UI.optColor("edC2", E, "Wrap Secondary", function() return EDITOR.c2 end, function(c) EDITOR.c2 = c; edChanged() end)
         UI.optColor("edC3", E, "Wrap Accent", function() return EDITOR.c3 end, function(c) EDITOR.c3 = c; edChanged() end)
         local matDD = opt("edMat", UI.dropdown(E, "Material", WRAP_MATS, EDITOR.mat.Name, function(v) EDITOR.mat = Enum.Material[v]; edChanged() end))
+        local patDD = opt("edPat", UI.dropdown(E, "Pattern", VAR_NAMES, "None", function(v) EDITOR.variant = (v ~= "None") and v or nil; edChanged() end))
         local refS = opt("edRef", UI.slider(E, "Reflectance", 0, 1, 0.05, EDITOR.ref, "", function(v) EDITOR.ref = v; edChanged() end))
         local animDD = opt("edAnim", UI.dropdown(E, "Animation", { "None", "RGB", "Wave", "Pulse", "Shift" }, "None", function(v) EDITOR.anim = (v ~= "None") and v:lower() or nil; edChanged() end))
         local spdS = opt("edSpeed", UI.slider(E, "Anim Speed", 0.25, 4, 0.25, EDITOR.speed, "x", function(v) EDITOR.speed = v end))
@@ -1252,7 +1487,7 @@ do
             local old = CW_BY_ID[id]
             if old then
                 for k, v in pairs(fresh) do old[k] = v end
-                old.anim = fresh.anim
+                old.anim, old.variant = fresh.anim, fresh.variant
             else
                 table.insert(CUSTOM_WRAPS, fresh); CW_BY_ID[id] = fresh
             end
@@ -1264,7 +1499,7 @@ do
             local cw = CW_BY_ID["user:" .. tostring(savedDD.get())]; if not cw then return end
             local d = wrapToData(cw)
             OPT.edC1.apply(d.c1); OPT.edC2.apply(d.c2); OPT.edC3.apply(d.c3)
-            matDD.apply(d.mat); refS.apply(d.ref); spdS.apply(d.speed); animDD.apply(WRAP_ANIMS[d.anim] or "None")
+            matDD.apply(d.mat); patDD.apply(d.variant or "None"); refS.apply(d.ref); spdS.apply(d.speed); animDD.apply(WRAP_ANIMS[d.anim] or "None")
             notify("editor loaded: " .. cw.name)
         end, "Delete", function()
             local nm = savedDD.get(); local id = "user:" .. tostring(nm); local cw = CW_BY_ID[id]; if not cw then return end
@@ -1357,6 +1592,7 @@ do
                 S.safe(R.mods.WA.Apply, cl, inv and (wk .. "!inv") or wk, false)
             end
         end
+        if Stud.on then Stud.model(cl, true) end
         local ctr, sz = visibleBounds(cl)
         cl:PivotTo(cl:GetPivot() - ctr)
         local ctr2, sz2 = visibleBounds(cl)
@@ -1410,7 +1646,7 @@ do
             for _, cw in ipairs(CUSTOM_WRAPS) do
                 if q == "" or cw.name:lower():find(q, 1, true) then
                     i += 1
-                    row(i, cw.name, cw.user and "Saved" or (cw.anim and "Anim" or "Finish"), RARITY.Custom, cw.c1, cw.c3, (cCW and cCW.id == cw.id), function()
+                    row(i, cw.name, cw.user and "Saved" or (cw.variant and "Pattern" or (cw.anim and "Anim" or "Finish")), RARITY.Custom, cw.c1, cw.c3, (cCW and cCW.id == cw.id), function()
                         R.custom[w.key] = cw; R.setAttr(R.attr("wrap", w.key), "Default"); R.applyLiveCustom(true); skinUI.refresh(); notify(w.name .. " wrap: " .. cw.name)
                     end, "c:" .. cw.id)
                 end
@@ -1507,6 +1743,57 @@ do
     opt("xhRot", UI.slider(xBox, "Rotation", 0, 90, 5, M.xhRot, "°", function(v) M.xhRot = v; syncXH() end))
     opt("xhSpin", UI.slider(xBox, "Spin Speed", -360, 360, 15, M.xhSpin, "°/s", function(v) M.xhSpin = v; syncXH() end))
     syncXH()
+end
+
+do
+    local L, Rt = UI.cols(pages.game)
+    local function studChanged()
+        R.liveExtras()
+        if R.pv.model then Stud.model(R.pv.model, Stud.on) end
+    end
+    local sBox = UI.box(L, "Studs")
+    opt("studOn", UI.toggle(sBox, "Stud Weapons", false, function(v) Stud.on = v; studChanged() end, { id = "studs", name = "studs", mode = "Toggle" }))
+    opt("studArms", UI.toggle(sBox, "Stud Arms", false, function(v) Stud.arms = v; studChanged() end))
+    opt("studWorld", UI.toggle(sBox, "Stud World", false, function(v) Stud.setWorld(v) end))
+    opt("studSize", UI.slider(sBox, "Stud Size", 0.1, 1, 0.05, Stud.size, "", function(v) Stud.size = v; studChanged() end))
+    opt("studAlpha", UI.slider(sBox, "Strength", 10, 100, 5, Stud.alpha, "%", function(v) Stud.alpha = v; studChanged() end))
+    UI.label(sBox, "world studs show on parts and meshes only", true)
+
+    local aBox = UI.box(L, "Arms")
+    opt("armsOn", UI.toggle(aBox, "Custom Arms", false, function(v) Arms.on = v; Arms.apply() end, { id = "arms", name = "arms", mode = "Toggle" }))
+    UI.optColor("armsColor", aBox, "Arm Color", function() return Arms.color end, function(c) Arms.color = c; Arms.apply() end)
+    local armMats = table.clone(WRAP_MATS); table.insert(armMats, 1, "Original")
+    opt("armsMat", UI.dropdown(aBox, "Material", armMats, "Original", function(v) Arms.mat = v; Arms.apply() end))
+    opt("armsAlpha", UI.slider(aBox, "Transparency", 0, 100, 5, 0, "%", function(v) Arms.alpha = v; Arms.apply() end))
+    opt("armsBare", UI.toggle(aBox, "Hide Sleeve Texture", false, function(v) Arms.bare = v; Arms.apply() end))
+    local nBox = UI.box(Rt, "Sounds")
+    for _, sl in ipairs({ { "hit", "Hit Sound" }, { "headshot", "Headshot Sound" }, { "kill", "Kill Sound" } }) do
+        opt("snd_" .. sl[1], UI.dropdown(nBox, sl[2], Fx.names, "Default", function(v) Fx.pick[sl[1]] = v; Fx.applySounds() end))
+    end
+    opt("sndVol", UI.slider(nBox, "Volume", 0, 300, 10, 100, "%", function(v) Fx.vol = v; Fx.applySounds() end))
+    local idIn = UI.input(nBox, "Custom sound id", "asset id, then pick Custom")
+    local function setCustom(v)
+        local n = tostring(v or ""):match("%d+")
+        Fx.ids.Custom.id = n and ("rbxassetid://" .. n) or ""
+        idIn.Text = n or ""; Fx.applySounds()
+    end
+    S.track(idIn.FocusLost:Connect(function() setCustom(idIn.Text) end))
+    OPT.sndCustom = { get = function() return Fx.ids.Custom.id end, apply = setCustom }
+    UI.btnPair(nBox, "Test Hit", function() if Fx.snd then S.safe(Fx.snd.playUI, "hit") end end,
+               "Test Kill", function() if Fx.snd then S.safe(Fx.snd.playUI, "kill") end end)
+    UI.label(nBox, "swaps the game's own hit, headshot and kill sounds", true)
+
+    local tBox = UI.box(Rt, "Tracers")
+    opt("tracerOn", UI.toggle(tBox, "Custom Tracers", false, function(v) Fx.tracerOn = v end, { id = "tracers", name = "tracers", mode = "Toggle" }))
+    UI.optColor("tracerColor", tBox, "Tracer Color", function() return Fx.tracerColor end, function(c) Fx.tracerColor = c end)
+    opt("tracerRgb", UI.toggle(tBox, "Rainbow", false, function(v) Fx.tracerRgb = v end))
+
+    local hBox = UI.box(Rt, "HUD")
+    opt("hudSpeed", UI.toggle(hBox, "Speed", false, function(v) Fx.hudSpeed = v; Fx.paintHud() end))
+    opt("hudKD", UI.toggle(hBox, "Session K/D", false, function(v) Fx.hudKD = v; Fx.paintHud() end))
+    opt("killNote", UI.toggle(hBox, "Kill Notifications", false, function(v) Fx.killNote = v end))
+    opt("killFlash", UI.toggle(hBox, "Kill Flash", false, function(v) Fx.killFlash = v end))
+    UI.btn(hBox, "Reset Stats", function() Fx.kills, Fx.deaths, Fx.streak = 0, 0, 0; Fx.saveStats(); Fx.paintHud() end)
 end
 
 do
@@ -1815,7 +2102,7 @@ S.bind("Rush_FOV", Enum.RenderPriority.Camera.Value + 5, function(dt)
     end
 end)
 
-local fpsN, fpsT, animT = 0, os.clock(), 0
+local fpsN, fpsT, animT, hudT = 0, os.clock(), 0, 0
 S.track(RunService.RenderStepped:Connect(function(dt)
     local now = os.clock()
     if S.open and curTab == "skins" and R.pv.model then
@@ -1851,6 +2138,7 @@ S.track(RunService.RenderStepped:Connect(function(dt)
             if wk and g and R.custom[wk] and R.custom[wk].anim then R.paintCustom(g, R.custom[wk], now) end
         end
     end
+    if Fx.hudSpeed and now - hudT > 0.1 then hudT = now; Fx.paintHud() end
     fpsN += 1
     if T.watermark and now - fpsT >= 0.5 then
         local ping = 0; pcall(function() ping = math.round(Stats.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
@@ -1871,6 +2159,11 @@ env.__RUSH_CLEANUP = function()
     if M.lowGfx then M.applyLowGfx(false) end
     M.lightOn = false; M.applyLight()
     M.gradeOn = false; M.applyGrade(); M.applyNoFog(false); M.applyNoFx(false); M.antiAfk(false)
+    Stud.on, Stud.arms, Arms.on = false, false, false
+    R.liveExtras(); Stud.setWorld(false)
+    if Stud.img then pcall(function() Stud.img:Destroy() end) end
+    Fx.pick, Fx.vol = { hit = "Default", headshot = "Default", kill = "Default" }, 100
+    Fx.applySounds()
     if R.mods.GM then R.mods.GM.userFOV = M.origFOV end
     if Workspace.CurrentCamera then Workspace.CurrentCamera.FieldOfView = M.origFOV end
     M.xhOn = false; syncXH()
